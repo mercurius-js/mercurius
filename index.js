@@ -678,12 +678,24 @@ const mercurius = fp(async function (app, opts) {
       document = cached.document
     }
 
+    // The operation this request runs. The GET/HEAD guard and the JIT cache
+    // must both use it, so that the guard checks what is actually executed.
+    const operationAST = getOperationAST(document, operationName)
+
     // HEAD is included because Fastify exposes a HEAD route for every GET route
     // by default, sharing the same handler
     const method = reply && reply.request.raw.method
     if ((method === 'GET' || method === 'HEAD') && !reply.request.ws) {
+      // Refuse rather than guess when no operation matches
+      if (operationAST === null) {
+        const err = new MER_ERR_GQL_VALIDATION()
+        err.errors = [new GraphQLError(operationName != null
+          ? `Unknown operation named "${operationName}".`
+          : 'Must provide operation name if query contains multiple operations.')]
+        throw err
+      }
+
       // let's validate we cannot do mutations here
-      const operationAST = getOperationAST(document, operationName)
       if (operationAST.operation !== 'query') {
         const err = new MER_ERR_METHOD_NOT_ALLOWED()
         err.errors = [new Error('Operation cannot be performed via a GET request')]
@@ -695,7 +707,11 @@ const mercurius = fp(async function (app, opts) {
       cached.count++
     }
 
-    const shouldCompileJit = !adaptiveJit && cached && cached.count++ === minJit
+    // Compiled functions are kept per operation, as a document can contain
+    // several and each function runs only the one it was compiled for. Once
+    // a document is hot, each of its operations is compiled on its first use.
+    const shouldCompileJit = minJit > 0 && cached && cached.count++ >= minJit &&
+      operationAST !== null && !(cached.jit !== null && cached.jit.has(operationAST))
     // Validate variables
     if (variables !== undefined && !shouldCompileJit) {
       const executionContext = validateArgs({
@@ -726,23 +742,24 @@ const mercurius = fp(async function (app, opts) {
       }))
     }
 
-    // minJit is 0 by default
-    if (shouldCompileJit) {
-      if (!modifiedSchema && !modifiedDocument) {
-        // can compile only when the schema and document are not modified
-        cached.jit = compileQuery(fastifyGraphQl.schema, document, operationName, opts.compilerOptions)
-      } else {
-        // the counter must decrease to ignore the query
-        cached && cached.count--
+    // can compile only when the schema and document are not modified;
+    // otherwise a later request for this operation compiles it
+    if (shouldCompileJit && !modifiedSchema && !modifiedDocument) {
+      if (cached.jit === null) {
+        cached.jit = new Map()
       }
+      cached.jit.set(operationAST, compileQuery(fastifyGraphQl.schema, document, operationAST.name?.value, opts.compilerOptions))
     }
 
     if (adaptiveJit && !modifiedSchema && !modifiedDocument) {
-      adaptiveJit.maybeEnqueue(cached, document, operationName)
+      adaptiveJit.maybeEnqueue(cached, document, operationAST)
     }
 
-    if (cached && cached.jit !== null && !modifiedSchema && !modifiedDocument && isCompiledQuery(cached.jit)) {
-      const execution = await cached.jit.query(root, context, modifiedVariables || variables || {})
+    const jit = cached && cached.jit !== null && !modifiedSchema && !modifiedDocument
+      ? cached.jit.get(operationAST)
+      : undefined
+    if (jit != null && isCompiledQuery(jit)) {
+      const execution = await jit.query(root, context, modifiedVariables || variables || {})
       return maybeFormatErrors(execution, context)
     }
 
