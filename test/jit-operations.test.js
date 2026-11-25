@@ -277,3 +277,44 @@ test('jit checks the variables of the request that compiles an operation', async
   t.assert.deepStrictEqual(compiled, ['Search'])
   t.assert.deepStrictEqual(ran, ['Search', 'Search'])
 })
+
+test('jit checks variables replaced by a preExecution hook as execute does', async t => {
+  const compiled = []
+  const ran = []
+  const seen = []
+
+  const app = Fastify()
+  t.after(() => app.close())
+  app.register(loadMercurius(compiled, ran), {
+    schema: `
+      input Filter { name: String }
+      type Query { search(filter: Filter!): String }
+    `,
+    resolvers: {
+      Query: {
+        search: (_, { filter }) => {
+          seen.push(filter)
+          return filter.name ?? 'all'
+        }
+      }
+    },
+    jit: 1
+  })
+  app.register(async app => {
+    app.graphql.addHook('preExecution', async () => ({ variables: { filter: [] } }))
+  })
+
+  const query = 'query Search($filter: Filter!) { search(filter: $filter) }'
+  const bodies = []
+  for (let i = 0; i < 3; i++) {
+    const res = await app.inject({ method: 'POST', url: '/graphql', body: { query, variables: { filter: { name: 'x' } } } })
+    bodies.push(res.statusCode + ' ' + res.body)
+  }
+
+  t.assert.deepStrictEqual(seen, [])
+  t.assert.deepStrictEqual(compiled, ['Search'])
+  t.assert.deepStrictEqual(ran, [])
+  // the first request runs `execute`, the others the compiled operation
+  t.assert.equal(bodies[1], bodies[0])
+  t.assert.equal(bodies[2], bodies[0])
+})

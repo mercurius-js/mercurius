@@ -32,6 +32,12 @@ const {
 } = require('graphql/execution/execute')
 const validateArgs = validateExecutionArgs || buildExecutionContext
 
+// Coerces variables as graphql-js does, returning its errors if any
+function getVariableErrors (schema, document, rootValue, contextValue, variableValues, operationName) {
+  const result = validateArgs({ schema, document, rootValue, contextValue, variableValues, operationName })
+  return Array.isArray(result) ? result : undefined
+}
+
 const queryDepth = require('./lib/queryDepth')
 const mq = require('mqemitter')
 const { PubSub, withFilter } = require('./lib/subscriber')
@@ -715,17 +721,10 @@ const mercurius = fp(async function (app, opts) {
     // Validate variables, also on the request that compiles the operation:
     // graphql-jit does not reject every value that graphql-js does
     if (variables !== undefined) {
-      const executionContext = validateArgs({
-        schema: fastifyGraphQl.schema,
-        document,
-        rootValue: root,
-        contextValue: context,
-        variableValues: variables,
-        operationName
-      })
-      if (Array.isArray(executionContext)) {
+      const errors = getVariableErrors(fastifyGraphQl.schema, document, root, context, variables, operationName)
+      if (errors !== undefined) {
         const err = new MER_ERR_GQL_VALIDATION()
-        err.errors = executionContext
+        err.errors = errors
         throw err
       }
     }
@@ -760,6 +759,14 @@ const mercurius = fp(async function (app, opts) {
       ? cached.jit.get(operationAST)
       : undefined
     if (jit != null && isCompiledQuery(jit)) {
+      // graphql-jit coerces variables itself: check the ones a preExecution
+      // hook replaced as `execute` would, and answer as it does
+      if (modifiedVariables) {
+        const errors = getVariableErrors(fastifyGraphQl.schema, document, root, context, modifiedVariables, operationName)
+        if (errors !== undefined) {
+          return maybeFormatErrors({ errors }, context)
+        }
+      }
       const execution = await jit.query(root, context, modifiedVariables || variables || {})
       return maybeFormatErrors(execution, context)
     }
