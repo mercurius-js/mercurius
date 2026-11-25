@@ -18,11 +18,8 @@ const doc = 'query Q { balance } mutation M($to: String) { drain(to: $to) }'
 
 // Records which operation each compiled function was built for and which
 // ones actually run, so the tests can tell the JIT path from `execute`.
-function buildApp (t, opts) {
-  const compiled = []
-  const ran = []
-
-  const mercurius = proxyquire('..', {
+function loadMercurius (compiled, ran) {
+  return proxyquire('..', {
     'graphql-jit': {
       ...graphqlJit,
       compileQuery (schema, document, operationName, options) {
@@ -43,6 +40,12 @@ function buildApp (t, opts) {
       }
     })
   })
+}
+
+function buildApp (t, opts) {
+  const compiled = []
+  const ran = []
+  const mercurius = loadMercurius(compiled, ran)
 
   const state = { balance: 100, drainedTo: [] }
   const resolvers = {
@@ -229,4 +232,48 @@ test('GET and HEAD reject a request that does not select an operation', async t 
   }
 
   t.assert.deepStrictEqual(state.drainedTo, [])
+})
+
+test('jit checks the variables of the request that compiles an operation', async t => {
+  const compiled = []
+  const ran = []
+  const seen = []
+
+  const app = Fastify()
+  t.after(() => app.close())
+  app.register(loadMercurius(compiled, ran), {
+    schema: `
+      input Filter { name: String }
+      type Query { search(filter: Filter!): String }
+    `,
+    resolvers: {
+      Query: {
+        search: (_, { filter }) => {
+          seen.push(filter)
+          return filter.name ?? 'all'
+        }
+      }
+    },
+    jit: 1
+  })
+
+  const query = 'query Search($filter: Filter!) { search(filter: $filter) }'
+  const search = filter => app.inject({ method: 'POST', url: '/graphql', body: { query, variables: { filter } } })
+
+  // graphql-jit 0.10 coerces a list given for an input object into an
+  // empty object, which graphql-js rejects
+  for (let i = 0; i < 3; i++) {
+    const res = await search([])
+    t.assert.equal(res.statusCode, 400)
+  }
+  t.assert.deepStrictEqual(seen, [])
+  t.assert.deepStrictEqual(compiled, [])
+
+  for (let i = 0; i < 2; i++) {
+    const res = await search({ name: 'x' })
+    t.assert.deepStrictEqual(res.json(), { data: { search: 'x' } })
+  }
+  t.assert.deepStrictEqual(seen, [{ name: 'x' }, { name: 'x' }])
+  t.assert.deepStrictEqual(compiled, ['Search'])
+  t.assert.deepStrictEqual(ran, ['Search', 'Search'])
 })

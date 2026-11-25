@@ -712,8 +712,9 @@ const mercurius = fp(async function (app, opts) {
     // a document is hot, each of its operations is compiled on its first use.
     const shouldCompileJit = minJit > 0 && cached && cached.count++ >= minJit &&
       operationAST !== null && !(cached.jit !== null && cached.jit.has(operationAST))
-    // Validate variables
-    if (variables !== undefined && !shouldCompileJit) {
+    // Validate variables, also on the request that compiles the operation:
+    // graphql-jit does not reject every value that graphql-js does
+    if (variables !== undefined) {
       const executionContext = validateArgs({
         schema: fastifyGraphQl.schema,
         document,
