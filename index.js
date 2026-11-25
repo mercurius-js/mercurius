@@ -43,6 +43,7 @@ const mq = require('mqemitter')
 const { PubSub, withFilter } = require('./lib/subscriber')
 const persistedQueryDefaults = require('./lib/persistedQueryDefaults')
 const createAdaptiveJit = require('./lib/adaptive-jit')
+const { jitCoercesVariablesAlike } = require('./lib/jit-coercion')
 const QueryCache = require('./lib/query-cache')
 const stringify = require('safe-stable-stringify')
 const {
@@ -743,12 +744,16 @@ const mercurius = fp(async function (app, opts) {
     }
 
     // can compile only when the schema and document are not modified;
-    // otherwise a later request for this operation compiles it
+    // otherwise a later request for this operation compiles it. An operation
+    // whose variables graphql-jit would coerce differently is kept as null,
+    // so that it always runs through `execute`.
     if (shouldCompileJit && !modifiedSchema && !modifiedDocument) {
       if (cached.jit === null) {
         cached.jit = new Map()
       }
-      cached.jit.set(operationAST, compileQuery(fastifyGraphQl.schema, document, operationAST.name?.value, opts.compilerOptions))
+      cached.jit.set(operationAST, jitCoercesVariablesAlike(fastifyGraphQl.schema, operationAST)
+        ? compileQuery(fastifyGraphQl.schema, document, operationAST.name?.value, opts.compilerOptions)
+        : null)
     }
 
     if (adaptiveJit && !modifiedSchema && !modifiedDocument) {

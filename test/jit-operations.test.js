@@ -4,6 +4,7 @@ const { test } = require('node:test')
 const Fastify = require('fastify')
 const proxyquire = require('proxyquire')
 const graphqlJit = require('graphql-jit')
+const { GraphQLID } = require('graphql')
 
 const schema = `
   type Query {
@@ -317,4 +318,59 @@ test('jit checks variables replaced by a preExecution hook as execute does', asy
   // the first request runs `execute`, the others the compiled operation
   t.assert.equal(bodies[1], bodies[0])
   t.assert.equal(bodies[2], bodies[0])
+})
+
+test('jit leaves operations whose variables use a replaced built-in scalar to execute', async t => {
+  for (const jit of [1, { minCount: 1 }]) {
+    // the resolvers change graphql's shared ID scalar: put it back afterwards
+    const saved = { ...GraphQLID }
+    t.after(() => Object.assign(GraphQLID, saved))
+
+    const compiled = []
+    const ran = []
+    const seen = []
+
+    const app = Fastify()
+    t.after(() => app.close())
+    app.register(loadMercurius(compiled, ran), {
+      schema: `
+        input Ref { id: ID! }
+        type Query { node(id: ID!): String, nodes(refs: [Ref!]!): String }
+      `,
+      resolvers: {
+        // global ids: "User:1" -> "1", which graphql-jit would not call
+        ID: { parseValue: v => v.replace(/^User:/, '') },
+        Query: {
+          node: (_, { id }) => {
+            seen.push(id)
+            return id
+          },
+          nodes: (_, { refs }) => {
+            seen.push(refs.map(ref => ref.id).join())
+            return 'ok'
+          }
+        }
+      },
+      jit
+    })
+
+    const requests = [
+      { query: 'query Node($id: ID!) { node(id: $id) }', variables: { id: 'User:1' } },
+      { query: 'query Nodes($refs: [Ref!]!) { nodes(refs: $refs) }', variables: { refs: [{ id: 'User:2' }] } },
+      { query: 'query Literal { node(id: "3") }' }
+    ]
+    for (let i = 0; i < 3; i++) {
+      for (const body of requests) {
+        const res = await app.inject({ method: 'POST', url: '/graphql', body })
+        t.assert.equal(res.statusCode, 200)
+      }
+      await nextTick()
+    }
+
+    t.assert.deepStrictEqual(seen, ['1', '2', '3', '1', '2', '3', '1', '2', '3'])
+    // operations without such variables are still compiled
+    t.assert.deepStrictEqual(compiled, ['Literal'])
+    t.assert.ok(ran.length > 0)
+    t.assert.ok(ran.every(name => name === 'Literal'))
+  }
 })

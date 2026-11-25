@@ -62,6 +62,7 @@
     - `maxQueueSize`: Maximum queued compilation candidates. Least-popular entries are dropped first when full. Default: `100`.
   - Default: `0`, jit is disabled.
   - Executions are counted per query document. Once a document reaches the threshold, each operation in it is compiled separately, the first time a request selects it.
+  - An operation whose variables use a built-in scalar (`ID`, `String`, `Int`, `Float`, `Boolean`) or an enum whose `parseValue` was replaced, for example through `resolvers`, is never compiled, as graphql-jit would ignore the replacement. It always runs through graphql-js.
   - _jit can't be used together with `defer: true`_
 - `defer`: boolean. Enable support for the `@defer` directive (incremental delivery). Default: `false`.
   - Requires `graphql@17`. The `@defer` directive is added to the schema automatically.
