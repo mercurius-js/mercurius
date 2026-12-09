@@ -97,7 +97,10 @@ test('a duplicate operation id is rejected and the first subscription keeps work
   client.send(start)
 
   t.assert.ok(await waitUntil(() => client.messages.some((m) => m.type === 'error' && m.id === '1')), 'the duplicate start is rejected')
-  t.assert.deepStrictEqual(client.messages.find((m) => m.type === 'error').payload, [{ message: 'Subscriber for 1 already exists' }])
+  t.assert.deepStrictEqual(client.messages.find((m) => m.type === 'error').payload, [{
+    message: 'Subscriber for 1 already exists',
+    extensions: { code: 'MER_ERR_GQL_SUBSCRIPTION_DUPLICATE_ID' }
+  }])
   t.assert.ok(await waitUntil(() => state.active === 1))
 
   await app.graphql.pubsub.publish({ topic: 'MESSAGE', payload: { onMessage: 'hello' } })

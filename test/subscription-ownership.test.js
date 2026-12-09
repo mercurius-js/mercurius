@@ -335,7 +335,7 @@ test('closed contexts refuse new topics and remove even late, failed registratio
   })
   const result = sc.subscribe([0, 1])
   sc.close()
-  await t.assert.rejects(sc.subscribe('late'), /Subscription is closed/)
+  await t.assert.rejects(sc.subscribe('late'), { code: 'MER_ERR_GQL_SUBSCRIPTION_CLOSED' })
   gates[0].resolve()
   await t.assert.rejects(result, /register failed/)
   gates[1].resolve()
