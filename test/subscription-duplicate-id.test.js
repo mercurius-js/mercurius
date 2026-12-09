@@ -76,6 +76,18 @@ test('a duplicate operation id closes the connection with 4409 (protocol: graphq
   t.assert.ok(state.started <= 1, 'the duplicate subscription is not executed')
 })
 
+test('a duplicate id with a long UTF-8 name still closes with 4409', async t => {
+  const { app } = await createApp(t)
+  const client = await connect(t, app, 'graphql-transport-ws')
+  const closed = once(client.ws, 'close')
+  const subscribe = { id: 'é'.repeat(60), type: 'subscribe', payload: { query: 'subscription { onMessage }' } }
+  client.send(subscribe)
+  client.send(subscribe)
+  const [code, reason] = await closed
+  t.assert.equal(code, 4409)
+  t.assert.equal(reason.toString(), 'Subscriber already exists')
+})
+
 test('a duplicate operation id is rejected and the first subscription keeps working (protocol: graphql-ws)', async (t) => {
   const { app, state } = await createApp(t)
   const client = await connect(t, app, 'graphql-ws')
@@ -102,6 +114,7 @@ test('an operation stopped while subscribe() is pending does not keep running, a
   let release
   const gate = new Promise((resolve) => { release = resolve })
   const state = { active: 0, calls: 0 }
+  const emitter = require('mqemitter')()
   const app = fastify()
   t.after(() => app.close())
 
@@ -133,7 +146,7 @@ test('an operation stopped while subscribe() is pending does not keep running, a
         }
       }
     },
-    subscription: true
+    subscription: { emitter }
   })
   await app.listen({ port: 0 })
 
@@ -158,4 +171,7 @@ test('an operation stopped while subscribe() is pending does not keep running, a
   t.assert.ok(await waitUntil(() => client.messages.some((m) => m.type === 'next')))
   await sleep(50)
   t.assert.strictEqual(client.messages.filter((m) => m.type === 'next').length, 1)
+  t.assert.strictEqual(emitter._matcher.match('MESSAGE').length, 1)
+  client.send({ id: '1', type: 'complete' })
+  t.assert.ok(await waitUntil(() => emitter._matcher.match('MESSAGE').length === 0))
 })
