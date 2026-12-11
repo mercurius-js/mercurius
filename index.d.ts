@@ -631,6 +631,8 @@ declare namespace mercurius {
         fullWsTransport?: boolean,
         wsDefaultSubprotocol?: string,
         queueHighWaterMark?: number,
+        /** Maximum size in bytes of an incoming WebSocket message. Defaults to 1 MiB. */
+        maxPayload?: number,
       };
     /**
      * Persisted queries, overrides persistedQueryProvider.
