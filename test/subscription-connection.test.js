@@ -3,6 +3,7 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const proxyquire = require('proxyquire')
 const sinon = require('sinon')
+const FakeTimers = require('@sinonjs/fake-timers')
 const WebSocket = require('ws')
 const fastify = require('fastify')
 const mq = require('mqemitter')
@@ -484,6 +485,27 @@ test('subscription connection acks every connection_init (protocol: graphql-ws)'
 
   t.assert.deepStrictEqual(socket.sent, [{ type: 'connection_ack' }, { type: 'connection_ack' }])
   t.assert.deepStrictEqual(socket.closed, [])
+})
+
+test('subscription connection replaces and clears the keep-alive timer (protocol: graphql-ws)', async (t) => {
+  const clock = FakeTimers.install({
+    toFake: ['setInterval', 'clearInterval']
+  })
+  t.after(() => clock.uninstall())
+
+  const socket = transportWsSocket()
+  socket.protocol = GRAPHQL_WS
+  const sc = new SubscriptionConnection(socket, { keepAlive: 100 })
+
+  await sc.handleMessage(JSON.stringify({ type: 'connection_init' }))
+  await sc.handleMessage(JSON.stringify({ type: 'connection_init' }))
+
+  t.assert.strictEqual(clock.countTimers(), 1)
+
+  sc.handleConnectionClose()
+
+  t.assert.strictEqual(clock.countTimers(), 0)
+  t.assert.strictEqual(sc.keepAliveTimer, null)
 })
 
 test('subscription connection replies to GQL_CONNECTION_KEEP_ALIVE message with GQL_CONNECTION_KEEP_ALIVE_ACK', async (t) => {
