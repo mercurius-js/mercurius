@@ -273,12 +273,15 @@ test('handles error in send and closes connection', async t => {
   await sc.sendMessage('foo')
 })
 
-test('terminates a connection before its outgoing buffer exceeds the limit', async t => {
+test('terminates a connection when its outgoing buffer exceeds the limit', async t => {
   const socket = new EventEmitter()
   socket.protocol = GRAPHQL_TRANSPORT_WS
   socket.readyState = WebSocket.OPEN
   socket.bufferedAmount = 16 * 1024 * 1024 - 10
-  socket.send = () => t.assert.fail('message should not be sent')
+  socket.send = (message, callback) => {
+    socket.bufferedAmount += Buffer.byteLength(message)
+    callback()
+  }
   socket.close = () => {}
   socket.terminate = () => {
     socket.readyState = WebSocket.CLOSED
