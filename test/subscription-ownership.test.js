@@ -342,3 +342,21 @@ test('closed contexts refuse new topics and remove even late, failed registratio
   await immediate()
   t.assert.equal(listeners.size, 0)
 })
+
+test('frames handled after handleConnectionClose do not start subscriptions or leak listeners (#1318)', async (t) => {
+  const f = fixture(t)
+  f.conn.handleConnectionClose()
+  await f.start(undefined, 'after-close')
+  await immediate()
+  t.assert.equal(f.conn.activeOperations.size, 0)
+  t.assert.equal(f.listeners.size, 0)
+})
+
+test('subscribe behind a closing frame does not start or leak listeners (#1318)', async (t) => {
+  const f = fixture(t)
+  await f.conn.handleMessage(Buffer.from(JSON.stringify({ type: 'unknown_invalid_type' })), false)
+  await f.start(undefined, 'behind-4400')
+  await immediate()
+  t.assert.equal(f.conn.activeOperations.size, 0)
+  t.assert.equal(f.listeners.size, 0)
+})
