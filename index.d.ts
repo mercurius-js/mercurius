@@ -636,6 +636,8 @@ declare namespace mercurius {
          * Defaults to no limit. Set to a positive integer to cap concurrent operations, or `null` to explicitly disable the limit.
          */
         maxOperationsPerConnection?: number | null,
+        /** Maximum size in bytes of an incoming WebSocket message. Defaults to 1 MiB. */
+        maxPayload?: number,
       };
     /**
      * Persisted queries, overrides persistedQueryProvider.

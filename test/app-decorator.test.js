@@ -1520,9 +1520,14 @@ test('throws on invalid ast input', async (t) => {
       }
     ]
   }`
-  await t.assert.rejects(app.graphql(query), {
-    message: 'Invalid AST Node: { definitions: [[Object]] }.',
-    name: 'Error'
+  await t.assert.rejects(app.graphql(query), err => {
+    t.assert.strictEqual(err.code, 'MER_ERR_GQL_VALIDATION')
+    t.assert.strictEqual(err.statusCode, 400)
+    t.assert.strictEqual(
+      err.errors[0].message,
+      'Invalid AST Node: { definitions: [[Object]] }.'
+    )
+    return true
   })
 })
 

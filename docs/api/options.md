@@ -61,6 +61,8 @@
     - `maxCompilePerTick`: Maximum number of queued queries to compile in one tick. Default: `1`.
     - `maxQueueSize`: Maximum queued compilation candidates. Least-popular entries are dropped first when full. Default: `100`.
   - Default: `0`, jit is disabled.
+  - Executions are counted per query document. Once a document reaches the threshold, each operation in it is compiled separately, the first time a request selects it.
+  - An operation whose variables use a built-in scalar (`ID`, `String`, `Int`, `Float`, `Boolean`) or an enum whose `parseValue` was replaced, for example through `resolvers`, is never compiled, as graphql-jit would ignore the replacement. It always runs through graphql-js.
   - _jit can't be used together with `defer: true`_
 - `defer`: boolean. Enable support for the `@defer` directive (incremental delivery). Default: `false`.
   - Requires `graphql@17`. The `@defer` directive is added to the schema automatically.
@@ -90,6 +92,7 @@
   - `subscription.fullWsTransport`: `Boolean` Enable sending every operation via WS.
   - `subscription.wsDefaultSubprotocol`: `String` Set the default subprotocol in case the client does not specify one. See [Supported subprotocols](../graphql-over-websocket.md#websocket-subprotocol)
   - `subscription.queueHighWaterMark`: `Number` Set the high water mark for the internal readable stream queue used by each subscription. At this threshold, `queue.push()` returns `false`; the event is still accepted. Custom pubsubs can then await `queue.waitForCapacity()` before pushing more events. The built-in pubsub does not wait, so this is not a hard buffering limit. Defaults to 16 events. See [Waiting for queue capacity](../subscriptions.md#waiting-for-queue-capacity).
+  - `subscription.maxPayload`: `Number` Maximum size in bytes of one incoming WebSocket message. Defaults to 1 MiB (1048576 bytes). Must be an integer from 1 to 2147483647. If `@fastify/websocket` was registered before Mercurius, configure its `options.maxPayload` instead; setting both options raises an error.
 
 - `persistedQueries`: A hash/query map to resolve the full query text using it's unique hash. Overrides `persistedQueryProvider`.
 - `onlyPersisted`: Boolean. Flag to control whether to allow graphql queries other than persisted. When `true`, it'll make the server reject any queries that are not present in the `persistedQueries` option above. It will also disable any ide available (graphiql). Requires `persistedQueries` to be set, and overrides `persistedQueryProvider`.

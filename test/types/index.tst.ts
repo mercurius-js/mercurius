@@ -381,7 +381,8 @@ app.register(mercurius, {
   schema,
   resolvers,
   subscription: {
-    queueHighWaterMark: 100
+    queueHighWaterMark: 100,
+    maxPayload: 2 * 1024 * 1024
   }
 })
 
