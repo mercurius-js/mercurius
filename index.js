@@ -260,6 +260,7 @@ const mercurius = fp(async function (app, opts) {
   let fullWsTransport
   let wsDefaultSubprotocol
   let queueHighWaterMark
+  let maxPayload
 
   if (typeof subscriptionOpts === 'object') {
     if (subscriptionOpts.pubsub) {
@@ -276,6 +277,7 @@ const mercurius = fp(async function (app, opts) {
     fullWsTransport = subscriptionOpts.fullWsTransport
     wsDefaultSubprotocol = subscriptionOpts.wsDefaultSubprotocol
     queueHighWaterMark = subscriptionOpts.queueHighWaterMark
+    maxPayload = subscriptionOpts.maxPayload
   } else if (subscriptionOpts === true) {
     emitter = mq()
     subscriber = new PubSub(emitter)
@@ -322,6 +324,11 @@ const mercurius = fp(async function (app, opts) {
       throw new MER_ERR_INVALID_OPTS('queueHighWaterMark must be a positive number')
     }
   }
+  // ws converts maxPayload to a signed 32-bit integer. Larger values can
+  // wrap to zero or negative and silently disable its message-size check.
+  if (maxPayload !== undefined && (!Number.isInteger(maxPayload) || maxPayload <= 0 || maxPayload > 0x7fffffff)) {
+    throw new MER_ERR_INVALID_OPTS('maxPayload must be an integer between 1 and 2147483647')
+  }
 
   fastifyGraphQl.schema = defer ? addDeferDirective(schema) : schema
 
@@ -359,6 +366,7 @@ const mercurius = fp(async function (app, opts) {
       fullWsTransport,
       wsDefaultSubprotocol,
       queueHighWaterMark,
+      maxPayload,
       queryDepthLimit,
       additionalRouteOptions: opts.additionalRouteOptions,
       csrfConfig
