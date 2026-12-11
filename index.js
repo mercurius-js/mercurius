@@ -32,11 +32,18 @@ const {
 } = require('graphql/execution/execute')
 const validateArgs = validateExecutionArgs || buildExecutionContext
 
+// Coerces variables as graphql-js does, returning its errors if any
+function getVariableErrors (schema, document, rootValue, contextValue, variableValues, operationName) {
+  const result = validateArgs({ schema, document, rootValue, contextValue, variableValues, operationName })
+  return Array.isArray(result) ? result : undefined
+}
+
 const queryDepth = require('./lib/queryDepth')
 const mq = require('mqemitter')
 const { PubSub, withFilter } = require('./lib/subscriber')
 const persistedQueryDefaults = require('./lib/persistedQueryDefaults')
 const createAdaptiveJit = require('./lib/adaptive-jit')
+const { jitCoercesVariablesAlike } = require('./lib/jit-coercion')
 const QueryCache = require('./lib/query-cache')
 const stringify = require('safe-stable-stringify')
 const {
@@ -678,12 +685,24 @@ const mercurius = fp(async function (app, opts) {
       document = cached.document
     }
 
+    // The operation this request runs. The GET/HEAD guard and the JIT cache
+    // must both use it, so that the guard checks what is actually executed.
+    const operationAST = getOperationAST(document, operationName)
+
     // HEAD is included because Fastify exposes a HEAD route for every GET route
     // by default, sharing the same handler
     const method = reply && reply.request.raw.method
     if ((method === 'GET' || method === 'HEAD') && !reply.request.ws) {
+      // Refuse rather than guess when no operation matches
+      if (operationAST === null) {
+        const err = new MER_ERR_GQL_VALIDATION()
+        err.errors = [new GraphQLError(operationName != null
+          ? `Unknown operation named "${operationName}".`
+          : 'Must provide operation name if query contains multiple operations.')]
+        throw err
+      }
+
       // let's validate we cannot do mutations here
-      const operationAST = getOperationAST(document, operationName)
       if (operationAST.operation !== 'query') {
         const err = new MER_ERR_METHOD_NOT_ALLOWED()
         err.errors = [new Error('Operation cannot be performed via a GET request')]
@@ -695,20 +714,18 @@ const mercurius = fp(async function (app, opts) {
       cached.count++
     }
 
-    const shouldCompileJit = !adaptiveJit && cached && cached.count++ === minJit
-    // Validate variables
-    if (variables !== undefined && !shouldCompileJit) {
-      const executionContext = validateArgs({
-        schema: fastifyGraphQl.schema,
-        document,
-        rootValue: root,
-        contextValue: context,
-        variableValues: variables,
-        operationName
-      })
-      if (Array.isArray(executionContext)) {
+    // Compiled functions are kept per operation, as a document can contain
+    // several and each function runs only the one it was compiled for. Once
+    // a document is hot, each of its operations is compiled on its first use.
+    const shouldCompileJit = minJit > 0 && cached && cached.count++ >= minJit &&
+      operationAST !== null && !(cached.jit !== null && cached.jit.has(operationAST))
+    // Validate variables, also on the request that compiles the operation:
+    // graphql-jit does not reject every value that graphql-js does
+    if (variables !== undefined) {
+      const errors = getVariableErrors(fastifyGraphQl.schema, document, root, context, variables, operationName)
+      if (errors !== undefined) {
         const err = new MER_ERR_GQL_VALIDATION()
-        err.errors = executionContext
+        err.errors = errors
         throw err
       }
     }
@@ -726,23 +743,36 @@ const mercurius = fp(async function (app, opts) {
       }))
     }
 
-    // minJit is 0 by default
-    if (shouldCompileJit) {
-      if (!modifiedSchema && !modifiedDocument) {
-        // can compile only when the schema and document are not modified
-        cached.jit = compileQuery(fastifyGraphQl.schema, document, operationName, opts.compilerOptions)
-      } else {
-        // the counter must decrease to ignore the query
-        cached && cached.count--
+    // can compile only when the schema and document are not modified;
+    // otherwise a later request for this operation compiles it. An operation
+    // whose variables graphql-jit would coerce differently is kept as null,
+    // so that it always runs through `execute`.
+    if (shouldCompileJit && !modifiedSchema && !modifiedDocument) {
+      if (cached.jit === null) {
+        cached.jit = new Map()
       }
+      cached.jit.set(operationAST, jitCoercesVariablesAlike(fastifyGraphQl.schema, operationAST)
+        ? compileQuery(fastifyGraphQl.schema, document, operationAST.name?.value, opts.compilerOptions)
+        : null)
     }
 
     if (adaptiveJit && !modifiedSchema && !modifiedDocument) {
-      adaptiveJit.maybeEnqueue(cached, document, operationName)
+      adaptiveJit.maybeEnqueue(cached, document, operationAST)
     }
 
-    if (cached && cached.jit !== null && !modifiedSchema && !modifiedDocument && isCompiledQuery(cached.jit)) {
-      const execution = await cached.jit.query(root, context, modifiedVariables || variables || {})
+    const jit = cached && cached.jit !== null && !modifiedSchema && !modifiedDocument
+      ? cached.jit.get(operationAST)
+      : undefined
+    if (jit != null && isCompiledQuery(jit)) {
+      // graphql-jit coerces variables itself: check the ones a preExecution
+      // hook replaced as `execute` would, and answer as it does
+      if (modifiedVariables) {
+        const errors = getVariableErrors(fastifyGraphQl.schema, document, root, context, modifiedVariables, operationName)
+        if (errors !== undefined) {
+          return maybeFormatErrors({ errors }, context)
+        }
+      }
+      const execution = await jit.query(root, context, modifiedVariables || variables || {})
       return maybeFormatErrors(execution, context)
     }
 
