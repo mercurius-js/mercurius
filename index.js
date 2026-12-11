@@ -6,6 +6,7 @@ const { compileQuery, isCompiledQuery } = require('graphql-jit')
 const { Factory } = require('single-user-cache')
 const {
   parse,
+  print,
   buildSchema,
   getOperationAST,
   GraphQLObjectType,
@@ -647,6 +648,19 @@ const mercurius = fp(async function (app, opts) {
         } catch {
           const err = new MER_ERR_GQL_VALIDATION()
           err.errors = [syntaxError]
+          throw err
+        }
+
+        // The AST comes from the client, so it is not trusted to be a
+        // well-formed document: values that the GraphQL grammar would never
+        // produce (e.g. a string in a BooleanValue) can reach code generated
+        // by graphql-jit. Round-trip it through print/parse so it is checked
+        // exactly like a string query.
+        try {
+          document = parse(print(document), gqlParseOpts)
+        } catch (astError) {
+          const err = new MER_ERR_GQL_VALIDATION()
+          err.errors = [astError]
           throw err
         }
       }
