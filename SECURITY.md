@@ -6,8 +6,12 @@ Mercurius project and all modules within the Mercurius organization.
 ## Reporting vulnerabilities
 
 Individuals who find potential vulnerabilities in Mercurius are invited
-to report them via GitHub at https://github.com/mercurius-js/mercurius/security/advisories
-or via email at matteo.collina@gmail.com.
+to report them privately through GitHub Security Advisories (GHSA) at
+https://github.com/mercurius-js/mercurius/security/advisories/new.
+
+Please do not report vulnerabilities via email, public issues, or pull requests.
+Reports sent through any channel other than GitHub Security Advisories will not
+be triaged.
 
 ### Strict measures when reporting vulnerabilities
 
