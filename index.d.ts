@@ -631,6 +631,11 @@ declare namespace mercurius {
         fullWsTransport?: boolean,
         wsDefaultSubprotocol?: string,
         queueHighWaterMark?: number,
+        /**
+         * Maximum active WebSocket operations (subscriptions and, when fullWsTransport is on, queries/mutations) per connection.
+         * Defaults to no limit. Set to a positive integer to cap concurrent operations, or `null` to explicitly disable the limit.
+         */
+        maxOperationsPerConnection?: number | null,
         /** Maximum size in bytes of an incoming WebSocket message. Defaults to 1 MiB. */
         maxPayload?: number,
       };

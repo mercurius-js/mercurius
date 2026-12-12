@@ -267,6 +267,7 @@ const mercurius = fp(async function (app, opts) {
   let fullWsTransport
   let wsDefaultSubprotocol
   let queueHighWaterMark
+  let maxOperationsPerConnection
   let maxPayload
 
   if (typeof subscriptionOpts === 'object') {
@@ -284,6 +285,7 @@ const mercurius = fp(async function (app, opts) {
     fullWsTransport = subscriptionOpts.fullWsTransport
     wsDefaultSubprotocol = subscriptionOpts.wsDefaultSubprotocol
     queueHighWaterMark = subscriptionOpts.queueHighWaterMark
+    maxOperationsPerConnection = subscriptionOpts.maxOperationsPerConnection
     maxPayload = subscriptionOpts.maxPayload
   } else if (subscriptionOpts === true) {
     emitter = mq()
@@ -331,6 +333,11 @@ const mercurius = fp(async function (app, opts) {
       throw new MER_ERR_INVALID_OPTS('queueHighWaterMark must be a positive number')
     }
   }
+  if (maxOperationsPerConnection !== undefined && maxOperationsPerConnection !== null) {
+    if (!Number.isInteger(maxOperationsPerConnection) || maxOperationsPerConnection <= 0) {
+      throw new MER_ERR_INVALID_OPTS('maxOperationsPerConnection must be a positive integer or null')
+    }
+  }
   // ws converts maxPayload to a signed 32-bit integer. Larger values can
   // wrap to zero or negative and silently disable its message-size check.
   if (maxPayload !== undefined && (!Number.isInteger(maxPayload) || maxPayload <= 0 || maxPayload > 0x7fffffff)) {
@@ -373,6 +380,7 @@ const mercurius = fp(async function (app, opts) {
       fullWsTransport,
       wsDefaultSubprotocol,
       queueHighWaterMark,
+      maxOperationsPerConnection,
       maxPayload,
       queryDepthLimit,
       additionalRouteOptions: opts.additionalRouteOptions,
