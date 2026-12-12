@@ -32,6 +32,13 @@ const {
 } = require('graphql/execution/execute')
 const validateArgs = validateExecutionArgs || buildExecutionContext
 
+const graphql17LeafMethods = new Set([
+  'coerceOutputValue',
+  'coerceInputValue',
+  'coerceInputLiteral',
+  'valueToLiteral'
+])
+
 // Coerces variables as graphql-js does, returning its errors if any
 function getVariableErrors (schema, document, rootValue, contextValue, variableValues, operationName) {
   const result = validateArgs({ schema, document, rootValue, contextValue, variableValues, operationName })
@@ -495,6 +502,10 @@ const mercurius = fp(async function (app, opts) {
           }
         }
         for (const prop of Object.keys(resolver)) {
+          // GraphQL <17 ignores these properties, so do not expose them to graphql-jit either.
+          if (versionInfo.major < 17 && graphql17LeafMethods.has(prop)) {
+            continue
+          }
           type[prop] = resolver[prop]
         }
       } else if (type instanceof GraphQLInterfaceType || type instanceof GraphQLUnionType) {
