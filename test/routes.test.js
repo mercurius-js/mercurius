@@ -2426,3 +2426,223 @@ test('GET graphql endpoint, additionalRouteOptions should ignore custom handler'
   t.assert.equal(res.statusCode, 200)
   t.assert.ok(!executed)
 })
+
+test('additionalRouteOptions onRequest hook is run on the GET and POST routes', async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+
+  const resolvers = {
+    add: async ({ x, y }) => x + y
+  }
+
+  const methods = []
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    additionalRouteOptions: {
+      async onRequest (request, reply) {
+        methods.push(request.method)
+        if (request.headers.authorization !== 'Bearer token') {
+          return reply.code(401).send({ error: 'Unauthorized' })
+        }
+      }
+    }
+  })
+
+  const query = '{ add(x: 2, y: 2) }'
+
+  const getRejected = await app.inject({
+    method: 'GET',
+    url: '/graphql',
+    query: { query }
+  })
+  t.assert.equal(getRejected.statusCode, 401)
+  t.assert.deepEqual(JSON.parse(getRejected.body), { error: 'Unauthorized' })
+
+  const postRejected = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    body: { query }
+  })
+  t.assert.equal(postRejected.statusCode, 401)
+  t.assert.deepEqual(JSON.parse(postRejected.body), { error: 'Unauthorized' })
+
+  const getAllowed = await app.inject({
+    method: 'GET',
+    url: '/graphql',
+    headers: { authorization: 'Bearer token' },
+    query: { query }
+  })
+  t.assert.equal(getAllowed.statusCode, 200)
+  t.assert.deepEqual(JSON.parse(getAllowed.body), { data: { add: 4 } })
+
+  const postAllowed = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    headers: { authorization: 'Bearer token' },
+    body: { query }
+  })
+  t.assert.equal(postAllowed.statusCode, 200)
+  t.assert.deepEqual(JSON.parse(postAllowed.body), { data: { add: 4 } })
+
+  t.assert.deepEqual(methods, ['GET', 'POST', 'GET', 'POST'])
+})
+
+test('additionalRouteOptions onRequest hook is run on the QUERY route', { skip: !Fastify().supportedMethods?.includes('QUERY') && 'requires QUERY method support' }, async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+
+  const resolvers = {
+    add: async ({ x, y }) => x + y
+  }
+
+  let calls = 0
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    additionalRouteOptions: {
+      async onRequest (request, reply) {
+        calls++
+        return reply.code(401).send({ error: 'Unauthorized' })
+      }
+    }
+  })
+
+  const res = await app.inject({
+    method: 'QUERY',
+    url: '/graphql',
+    headers: { 'content-type': 'application/json' },
+    payload: { query: '{ add(x: 2, y: 2) }' }
+  })
+
+  t.assert.equal(res.statusCode, 401)
+  t.assert.deepEqual(JSON.parse(res.body), { error: 'Unauthorized' })
+  t.assert.equal(calls, 1)
+})
+
+test('additionalRouteOptions onRequest accepts an array of hooks, run in order', async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+
+  const resolvers = {
+    add: async ({ x, y }) => x + y
+  }
+
+  const order = []
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    additionalRouteOptions: {
+      onRequest: [
+        async function (request, reply) {
+          order.push('first')
+        },
+        async function (request, reply) {
+          order.push('second')
+          return reply.code(403).send({ error: 'Forbidden' })
+        }
+      ]
+    }
+  })
+
+  const query = '{ add(x: 2, y: 2) }'
+
+  const get = await app.inject({
+    method: 'GET',
+    url: '/graphql',
+    query: { query }
+  })
+  t.assert.equal(get.statusCode, 403)
+
+  const post = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    body: { query }
+  })
+  t.assert.equal(post.statusCode, 403)
+
+  t.assert.deepEqual(order, ['first', 'second', 'first', 'second'])
+})
+
+test('additionalRouteOptions onRequest hook is run on the subscription upgrade request', async (t) => {
+  const app = Fastify()
+  t.after(() => app.close())
+
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+
+  const resolvers = {
+    Query: {
+      add: (_parent, { x, y }) => x + y
+    }
+  }
+
+  let calls = 0
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    subscription: true,
+    additionalRouteOptions: {
+      async onRequest (request, reply) {
+        calls++
+        if (request.headers.authorization !== 'Bearer token') {
+          return reply.code(401).send({ error: 'Unauthorized' })
+        }
+      }
+    }
+  })
+
+  await app.listen({ port: 0 })
+  const url = 'ws://localhost:' + (app.server.address()).port + '/graphql'
+
+  const rejected = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, 'graphql-ws')
+    ws.on('open', () => {
+      ws.close()
+      resolve(101)
+    })
+    ws.on('unexpected-response', (_req, res) => {
+      res.resume()
+      resolve(res.statusCode)
+    })
+    ws.on('error', reject)
+  })
+  t.assert.equal(rejected, 401)
+
+  const allowed = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, 'graphql-ws', {
+      headers: { authorization: 'Bearer token' }
+    })
+    ws.on('open', () => {
+      ws.close()
+      resolve(101)
+    })
+    ws.on('unexpected-response', (_req, res) => {
+      res.resume()
+      resolve(res.statusCode)
+    })
+    ws.on('error', reject)
+  })
+  t.assert.equal(allowed, 101)
+
+  t.assert.equal(calls, 2)
+})
