@@ -352,6 +352,18 @@ const mercurius = fp(async function (app, opts) {
 
   const graphqlCtx = Symbol('ctx')
 
+  // Subscriptions received over WebSocket are executed without going through
+  // fastifyGraphQl(), so they need the same validation as any other document.
+  function validateDocument (document, source, variables, operationName) {
+    let validationRules = []
+    if (opts.validationRules) {
+      validationRules = Array.isArray(opts.validationRules)
+        ? opts.validationRules
+        : opts.validationRules({ source, variables, operationName })
+    }
+    return validate(fastifyGraphQl.schema, document, [...specifiedRules, ...validationRules], gqlValidateOpts)
+  }
+
   if (opts.routes !== false) {
     const optsIde = opts.graphiql || opts.ide
     app.register(routes, {
@@ -375,6 +387,7 @@ const mercurius = fp(async function (app, opts) {
       queueHighWaterMark,
       maxPayload,
       queryDepthLimit,
+      validateDocument,
       additionalRouteOptions: opts.additionalRouteOptions,
       csrfConfig
     })
