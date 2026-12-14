@@ -732,3 +732,91 @@ test('CSRF - multipart content type without header triggers specific error path'
     t.assert.equal(err.message, CSRF_ERROR_MESSAGE)
   }
 })
+
+test('CSRF enabled - additionalRouteOptions onRequest hooks still run', async (t) => {
+  const app = Fastify()
+  const { schema, resolvers } = createTestSchema()
+
+  let calls = 0
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    csrfPrevention: true,
+    additionalRouteOptions: {
+      async onRequest (request, reply) {
+        calls++
+        if (request.headers.authorization !== 'Bearer token') {
+          return reply.code(401).send({ error: 'Unauthorized' })
+        }
+      }
+    }
+  })
+
+  // Passes the CSRF check, rejected by the additional hook
+  const getRejected = await app.inject({
+    method: 'GET',
+    url: '/graphql?query={hello}',
+    headers: { 'mercurius-require-preflight': 'true' }
+  })
+  t.assert.equal(getRejected.statusCode, 401)
+  t.assert.deepEqual(JSON.parse(getRejected.body), { error: 'Unauthorized' })
+
+  const postRejected = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ query: '{ hello }' })
+  })
+  t.assert.equal(postRejected.statusCode, 401)
+  t.assert.deepEqual(JSON.parse(postRejected.body), { error: 'Unauthorized' })
+
+  // Passes both
+  const allowed = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer token' },
+    payload: JSON.stringify({ query: '{ hello }' })
+  })
+  t.assert.equal(allowed.statusCode, 200)
+  t.assert.deepEqual(JSON.parse(allowed.body), { data: { hello: 'Hello World' } })
+
+  t.assert.equal(calls, 3)
+})
+
+test('CSRF enabled - CSRF check still runs with additionalRouteOptions onRequest hooks', async (t) => {
+  const app = Fastify()
+  const { schema, resolvers } = createTestSchema()
+
+  let calls = 0
+
+  app.register(GQL, {
+    schema,
+    resolvers,
+    csrfPrevention: true,
+    additionalRouteOptions: {
+      onRequest: [async function (request, reply) {
+        calls++
+      }]
+    }
+  })
+
+  const get = await app.inject({
+    method: 'GET',
+    url: '/graphql?query={hello}'
+  })
+  t.assert.equal(get.statusCode, 400)
+  t.assert.equal(JSON.parse(get.body).errors[0].message, CSRF_ERROR_MESSAGE)
+
+  const post = await app.inject({
+    method: 'POST',
+    url: '/graphql',
+    headers: { 'content-type': 'text/plain' },
+    payload: JSON.stringify({ query: '{ hello }' })
+  })
+  t.assert.equal(post.statusCode, 400)
+  t.assert.equal(JSON.parse(post.body).errors[0].message, CSRF_ERROR_MESSAGE)
+
+  // The CSRF check runs first and short-circuits the request
+  t.assert.equal(calls, 0)
+})

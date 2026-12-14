@@ -11,7 +11,7 @@ const mercurius = require('..')
 const schema = 'type Query { hello: String }'
 const resolvers = { Query: { hello: () => 'world' } }
 
-test('a client-supplied AST is normalized through the grammar so it cannot reach graphql-jit code generation', async t => {
+test('a client-supplied AST cannot inject code into jit-compiled queries', async t => {
   const pwnedFile = path.join(os.tmpdir(), `mercurius-pwned-${process.pid}.txt`)
   t.after(() => {
     try { fs.unlinkSync(pwnedFile) } catch {}
@@ -28,7 +28,8 @@ test('a client-supplied AST is normalized through the grammar so it cannot reach
 
   // A normal query turned into a JSON AST with a non-boolean @include value.
   // graphql-jit <= 0.10.1 copies a BooleanValue verbatim into `new Function`,
-  // so a string value here would otherwise execute as arbitrary JS.
+  // so a string value here would execute as arbitrary JS. graphql-jit 0.10.2
+  // refuses to compile it and the query runs on the graphql-js executor.
   const document = parse('{ hello @include(if: true) }', { noLocation: true })
   document.definitions[0].selectionSet.selections[0].directives[0].arguments[0].value.value =
     `(require('fs').writeFileSync(${JSON.stringify(pwnedFile)}, 'pwned ' + process.pid), true)`
@@ -46,7 +47,7 @@ test('a client-supplied AST is normalized through the grammar so it cannot reach
   t.assert.strictEqual(
     fs.existsSync(pwnedFile),
     false,
-    'the client-supplied AST must not reach graphql-jit code generation'
+    'the client-supplied AST must not execute as code'
   )
 })
 
