@@ -113,6 +113,18 @@ expect(app.register).type.not.toBeCallableWith(mercurius, {
 app.register(mercurius, {
   schema,
   resolvers,
+  astInput: true
+})
+
+expect(app.register).type.not.toBeCallableWith(mercurius, {
+  schema,
+  resolvers,
+  astInput: 'yes'
+})
+
+app.register(mercurius, {
+  schema,
+  resolvers,
   loaders: {},
   ide: false,
   jit: 1,

@@ -58,6 +58,7 @@ const {
   MER_ERR_DEFER_NOT_SUPPORTED
 } = require('./lib/errors')
 const { Hooks, assignLifeCycleHooksToContext, assignApplicationHooksToContext } = require('./lib/hooks')
+const { assertClientAst } = require('./lib/assert-client-ast')
 const { kLoaders, kFactory, kSubscriptionFactory, kHooks } = require('./lib/symbols')
 const {
   preParsingHandler,
@@ -216,6 +217,11 @@ const mercurius = fp(async function (app, opts) {
   }
   const queryDepthLimit = opts.queryDepth
   const errorFormatter = typeof opts.errorFormatter === 'function' ? opts.errorFormatter : defaultErrorFormatter
+  // Accepting a client-supplied GraphQL AST, sent as JSON in the `query`,
+  // bypasses the grammar that normally guarantees every literal carries the
+  // right JS type. It is off by default; opt-in users are responsible for
+  // the documents their clients send.
+  const astInput = opts.astInput === true
 
   // Configure CSRF prevention
   const csrfConfig = normalizeCSRFConfig(opts.csrfPrevention)
@@ -640,7 +646,11 @@ const mercurius = fp(async function (app, opts) {
         throw err
       }
 
+      let fromJsonAst = false
       try {
+        // A non-string source is a pre-parsed document passed to
+        // `app.graphql()` by server code: the HTTP routes and the WebSocket
+        // transport only accept `query` as a string.
         document = typeof source === 'string'
           ? parse(source, gqlParseOpts)
           : cloneDocument(source)
@@ -655,11 +665,33 @@ const mercurius = fp(async function (app, opts) {
             throw syntaxError
           }
 
+          // A JSON-encoded AST sent as the `query` is only accepted when the
+          // `astInput` option is enabled
+          if (!astInput) {
+            throw syntaxError
+          }
+
           // Try to parse the source as ast
           document = JSON.parse(source)
+          fromJsonAst = true
         } catch {
           const err = new MER_ERR_GQL_VALIDATION()
           err.errors = [syntaxError]
+          throw err
+        }
+      }
+
+      // A document built by `parse()` is checked against the GraphQL grammar.
+      // A JSON-encoded AST comes from the client and is not: graphql-js only
+      // checks a literal's `kind`, not the JS type of its `value`, so e.g. an
+      // object where a string is expected would reach the resolver. Validate
+      // it now so it cannot smuggle a wrong-typed value into a resolver.
+      if (fromJsonAst) {
+        try {
+          assertClientAst(document)
+        } catch (astError) {
+          const err = new MER_ERR_GQL_VALIDATION()
+          err.errors = [astError]
           throw err
         }
       }
