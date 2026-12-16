@@ -1,0 +1,103 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number or patch, minor, major'
+        required: true
+        type: string
+      prerelease:
+        description: 'Release as pre-release'
+        required: false
+        type: boolean
+        default: false
+      skip_ci:
+        description: 'Skip requiring a successful CI run'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-npm:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Require successful CI
+        if: ${{ inputs.skip_ci != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api --method GET \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" \
+            -f head_sha="$GITHUB_SHA" \
+            -f event=push \
+            -f per_page=100)
+          run=$(printf '%s' "$runs" | jq -c '.workflow_runs | sort_by(.created_at) | last // empty')
+
+          if [ -z "$run" ]; then
+            printf 'No CI run found for %s on %s.\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+
+          status=$(printf '%s' "$run" | jq -r '.status')
+          conclusion=$(printf '%s' "$run" | jq -r '.conclusion')
+          run_url=$(printf '%s' "$run" | jq -r '.html_url')
+
+          if [ "$status" != 'completed' ] || [ "$conclusion" != 'success' ]; then
+            printf 'CI run is not clean: status=%s, conclusion=%s\n%s\n' \
+              "$status" "$conclusion" "$run_url" >&2
+            exit 1
+          fi
+      - name: Use supported Node.js Version
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+      - name: Update npm
+        run: npm install -g npm@11.16.0
+      - name: Bump Version
+        id: bump
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          git config user.name "$ACTOR"
+          git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
+          npm version "${VERSION_INPUT#v}" --no-git-tag-version
+          version=$(node -p "require('./package.json').version")
+          git commit -a -m "Bumped v$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Push changes
+        run: git push origin "HEAD:$GITHUB_REF"
+      - name: Publish to NPM
+        run: npm publish --access public --provenance --tag ${{ inputs.prerelease == true && 'next' || 'latest' }}
+      - name: Create draft release notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          npx -y @matteo.collina/release-notes -t "v$RELEASE_VERSION" -r mercurius -o mercurius-js -d ${{ inputs.prerelease == true && '-p' || '' }} -c "$(git rev-parse HEAD)"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          if [ "$PRERELEASE" = 'true' ]; then
+            gh release edit "v$RELEASE_VERSION" --draft=false
+          else
+            gh release edit "v$RELEASE_VERSION" --draft=false --latest
+          fi

@@ -16,6 +16,8 @@ The GraphQL over WebSocket Protocol (i.e. the WebSocket sub-protocol) used by de
 
 Mercurius supports the `graphql-transport-ws` and `graphql-ws` subprotocols. If the client doesn't specify one, the connection will be closed by default. To allow a fallback, set a default using the `wsDefaultSubprotocol` option.
 
+Mercurius limits pending messages from each WebSocket client and terminates a connection if its unsent responses would exceed 16 MiB. This protects the server when a client stops reading responses.
+
 > ⚠️ The subprotocol originally defined by Apollo's `subscriptions-transport-ws` library is also supported. However, that library is **UNMAINTAINED** so it's not recommended to be used: basically **deprecated**. More info [here](https://github.com/apollographql/subscriptions-transport-ws/).
 
 ### Supported clients

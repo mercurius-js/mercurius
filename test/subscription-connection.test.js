@@ -3,6 +3,7 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const proxyquire = require('proxyquire')
 const sinon = require('sinon')
+const FakeTimers = require('@sinonjs/fake-timers')
 const WebSocket = require('ws')
 const fastify = require('fastify')
 const mq = require('mqemitter')
@@ -128,12 +129,13 @@ test('subscription connection sends error message when message is not json strin
 
   const sc = new SubscriptionConnection({
     on () {},
-    send (message) {
+    send (message, cb) {
       t.assert.strictEqual(JSON.stringify({
         type: 'error',
         id: null,
         payload: [{ message: 'Message must be a JSON string' }]
       }), message)
+      cb()
     },
     protocol: GRAPHQL_WS
   }, {})
@@ -272,6 +274,27 @@ test('handles error in send and closes connection', async t => {
   await sc.sendMessage('foo')
 })
 
+test('terminates a connection when its outgoing buffer exceeds the limit', async t => {
+  const socket = new EventEmitter()
+  socket.protocol = GRAPHQL_TRANSPORT_WS
+  socket.readyState = WebSocket.OPEN
+  socket.bufferedAmount = 16 * 1024 * 1024 - 10
+  socket.send = (message, callback) => {
+    socket.bufferedAmount += Buffer.byteLength(message)
+    callback()
+  }
+  socket.close = () => {}
+  socket.terminate = () => {
+    socket.readyState = WebSocket.CLOSED
+    socket.emit('close')
+  }
+
+  const sc = new SubscriptionConnection(socket, {})
+  await sc.sendMessage('pong', 'a sufficiently long id')
+
+  t.assert.strictEqual(socket.readyState, WebSocket.CLOSED)
+})
+
 test('subscription connection handles GQL_STOP message correctly, with no data (protocol: graphql-ws)', async (t) => {
   const sc = new SubscriptionConnection({
     on () {},
@@ -339,12 +362,13 @@ test('subscription connection send error message when client message type is inv
   const sc = new SubscriptionConnection({
     on () {},
     close () {},
-    send (message) {
+    send (message, cb) {
       t.assert.strictEqual(JSON.stringify({
         type: 'error',
         id: 1,
         payload: [{ message: 'Invalid payload type' }]
       }), message)
+      cb()
     },
     protocol: GRAPHQL_WS
   }, {})
@@ -486,6 +510,27 @@ test('subscription connection acks every connection_init (protocol: graphql-ws)'
   t.assert.deepStrictEqual(socket.closed, [])
 })
 
+test('subscription connection replaces and clears the keep-alive timer (protocol: graphql-ws)', async (t) => {
+  const clock = FakeTimers.install({
+    toFake: ['setInterval', 'clearInterval']
+  })
+  t.after(() => clock.uninstall())
+
+  const socket = transportWsSocket()
+  socket.protocol = GRAPHQL_WS
+  const sc = new SubscriptionConnection(socket, { keepAlive: 100 })
+
+  await sc.handleMessage(JSON.stringify({ type: 'connection_init' }))
+  await sc.handleMessage(JSON.stringify({ type: 'connection_init' }))
+
+  t.assert.strictEqual(clock.countTimers(), 1)
+
+  sc.handleConnectionClose()
+
+  t.assert.strictEqual(clock.countTimers(), 0)
+  t.assert.strictEqual(sc.keepAliveTimer, null)
+})
+
 test('subscription connection replies to GQL_CONNECTION_KEEP_ALIVE message with GQL_CONNECTION_KEEP_ALIVE_ACK', async (t) => {
   t.plan(1)
 
@@ -515,6 +560,42 @@ test('subscription connection replies to GQL_CONNECTION_KEEP_ALIVE message with 
       payload: {}
     })
   )
+})
+
+test('ping replies wait for the socket and pause a full incoming message queue', async t => {
+  const socket = new EventEmitter()
+  socket.protocol = GRAPHQL_TRANSPORT_WS
+  socket.readyState = WebSocket.OPEN
+  const callbacks = []
+  let pauses = 0
+  let resumes = 0
+  socket.send = (message, callback) => {
+    t.assert.strictEqual(JSON.parse(message).type, 'pong')
+    callbacks.push(callback)
+  }
+  socket.close = () => {
+    if (socket.readyState === WebSocket.CLOSED) return
+    socket.readyState = WebSocket.CLOSED
+    socket.emit('close')
+  }
+  socket.pause = () => { pauses++ }
+  socket.resume = () => { resumes++ }
+
+  const sc = new SubscriptionConnection(socket, {})
+  const ping = Buffer.from(JSON.stringify({ type: 'ping', id: '1' }))
+  for (let i = 0; i < 18; i++) socket.emit('message', ping, false)
+
+  await immediate()
+  t.assert.strictEqual(callbacks.length, 1)
+  t.assert.ok(pauses > 0)
+
+  for (let i = 0; i < 18; i++) {
+    callbacks[i]()
+    await immediate()
+  }
+  t.assert.strictEqual(callbacks.length, 18)
+  t.assert.ok(resumes > 0)
+  sc.close()
 })
 
 test('subscription connection does not error if client sends GQL_CONNECTION_KEEP_ALIVE_ACK', async (t) => {

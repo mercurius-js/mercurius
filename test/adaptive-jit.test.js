@@ -16,6 +16,12 @@ type Query {
 }
 `
 
+const testOperation = {
+  kind: 'OperationDefinition',
+  operation: 'query',
+  name: { kind: 'Name', value: 'TestQuery' }
+}
+
 const resolvers = {
   Query: {
     read: async () => {
@@ -163,7 +169,7 @@ test('adaptive jit waits for event loop headroom before compiling', async t => {
     jit: null
   }
 
-  adaptiveJit.maybeEnqueue(cached, { kind: 'Document' }, 'TestQuery')
+  adaptiveJit.maybeEnqueue(cached, { kind: 'Document' }, testOperation)
 
   await new Promise(resolve => setImmediate(resolve))
   t.assert.equal(compileQueryStub.callCount, 0)
@@ -209,7 +215,7 @@ test('adaptive jit clears pending timer handles', async t => {
     maxQueueSize: 100
   })
 
-  adaptiveJit.maybeEnqueue({ count: 1, jit: null }, { kind: 'Document' }, 'TestQuery')
+  adaptiveJit.maybeEnqueue({ count: 1, jit: null }, { kind: 'Document' }, testOperation)
   sinon.assert.calledOnce(setImmediateStub)
 
   immediateCallback()

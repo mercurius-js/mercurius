@@ -4,6 +4,9 @@ const proxyquire = require('proxyquire')
 const sinon = require('sinon')
 const { test } = require('node:test')
 const Fastify = require('fastify')
+const WebSocket = require('ws')
+const fastifyWebsocket = require('@fastify/websocket')
+const { once } = require('node:events')
 const { mercurius } = require('../index')
 
 const schema = `
@@ -141,6 +144,51 @@ test('invalid queueHighWaterMark', async t => {
 
   await t.assert.rejects(app.ready(), {
     message: 'Invalid options: queueHighWaterMark must be a positive number'
+  })
+})
+
+test('invalid subscription maxPayload', async t => {
+  for (const maxPayload of [0, -1, 1.5, '2048', 2147483648]) {
+    const app = Fastify()
+    t.after(() => app.close())
+    app.register(mercurius, { subscription: { maxPayload } })
+    await t.assert.rejects(app.ready(), {
+      message: 'Invalid options: maxPayload must be an integer between 1 and 2147483647'
+    })
+  }
+})
+
+test('subscription maxPayload accepts a WebSocket message over the default size', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+  app.register(mercurius, {
+    schema: 'type Query { ok: Boolean }',
+    subscription: { maxPayload: 2 * 1024 * 1024 }
+  })
+  await app.listen({ port: 0, host: '127.0.0.1' })
+
+  const socket = new WebSocket(`ws://127.0.0.1:${app.server.address().port}/graphql`, 'graphql-transport-ws')
+  t.after(() => socket.terminate())
+  await once(socket, 'open')
+
+  const response = once(socket, 'message')
+  const id = 'x'.repeat(1024 * 1024 + 1)
+  socket.send(JSON.stringify({ type: 'ping', id }))
+  const [message] = await response
+  t.assert.strictEqual(JSON.parse(message).id.length, id.length)
+})
+
+test('subscription maxPayload rejects a pre-registered WebSocket server', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+  app.register(fastifyWebsocket, { options: { maxPayload: 2048 } })
+  app.register(mercurius, {
+    schema: 'type Query { ok: Boolean }',
+    subscription: { maxPayload: 4096 }
+  })
+
+  await t.assert.rejects(app.ready(), {
+    message: 'Invalid options: maxPayload must be configured on @fastify/websocket when it is registered before Mercurius'
   })
 })
 

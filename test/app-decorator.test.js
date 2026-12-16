@@ -1358,7 +1358,8 @@ test('support ast input', async (t) => {
 
   app.register(GQL, {
     schema,
-    resolvers
+    resolvers,
+    astInput: true
   })
 
   // needed so that graphql is defined
@@ -1466,7 +1467,8 @@ test('throws on invalid ast input', async (t) => {
 
   app.register(GQL, {
     schema,
-    resolvers
+    resolvers,
+    astInput: true
   })
 
   // needed so that graphql is defined
@@ -1540,7 +1542,8 @@ test('support ast input on external requests', async (t) => {
 
   app.register(GQL, {
     schema,
-    resolvers
+    resolvers,
+    astInput: true
   })
 
   // needed so that graphql is defined
