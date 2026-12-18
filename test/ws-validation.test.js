@@ -228,14 +228,14 @@ for (const protocol of protocols) {
     await app.listen({ port: 0, host: '127.0.0.1' })
     const port = app.server.address().port
 
-    const query = 'subscription {\n  categorySaved\n}'
+    const query = 'subscription {\n  categorySavedd\n}'
     const messages = await collectOperationMessages(port, protocol, { query })
 
     t.assert.deepStrictEqual(messages, [{
       type: 'error',
       id: '1',
       payload: [{
-        message: 'Argument "Subscription.categorySaved(id:)" of type "ID!" is required, but it was not provided.',
+        message: 'Cannot query field "categorySavedd" on type "Subscription". Did you mean "categorySaved"?',
         locations: [{ line: 2, column: 3 }]
       }]
     }])
