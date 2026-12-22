@@ -645,3 +645,57 @@ test('subscription - should call subscription hooks with same message id', async
     { onSubscriptionEnd: 'the-subscription-id' }]
   )
 })
+
+test('subscription - hooks see the connection_init headers', async t => {
+  const app = await createTestServer(t)
+
+  const seen = []
+  let done
+  const executed = new Promise(resolve => { done = resolve })
+  app.graphql.addHook('preSubscriptionParsing', async (schema, source, context) => {
+    seen.push(['parsing', context.request.headers.authorization, context.request.headers['x-tenant']])
+  })
+  app.graphql.addHook('preSubscriptionExecution', async (schema, document, context) => {
+    seen.push(['execution', context.request.headers.authorization, context.request.headers['x-tenant']])
+    done()
+  })
+
+  await app.listen({ port: 0 })
+
+  const ws = new WebSocket('ws://localhost:' + (app.server.address()).port + '/graphql', 'graphql-ws', {
+    headers: { 'x-tenant': 'from-upgrade' }
+  })
+  const client = WebSocket.createWebSocketStream(ws, { encoding: 'utf8', objectMode: true })
+  t.after(() => client.end())
+  client.setEncoding('utf8')
+
+  client.write(JSON.stringify({
+    type: 'connection_init',
+    payload: {
+      headers: {
+        authorization: 'Bearer foobar',
+        'x-tenant': 'from-connection-init'
+      }
+    }
+  }))
+
+  {
+    const [chunk] = await once(client, 'data')
+    t.assert.equal(JSON.parse(chunk).type, 'connection_ack')
+  }
+
+  client.write(JSON.stringify({
+    id: 1,
+    type: 'start',
+    payload: {
+      query
+    }
+  }))
+
+  await executed
+
+  t.assert.deepStrictEqual(seen, [
+    ['parsing', 'Bearer foobar', 'from-upgrade'],
+    ['execution', 'Bearer foobar', 'from-upgrade']
+  ])
+})
