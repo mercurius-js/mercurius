@@ -532,6 +532,17 @@ declare namespace mercurius {
      */
     defer?: boolean;
     /**
+     * Accept a GraphQL document sent by clients as a JSON-encoded AST (the
+     * `query` field holds a serialized AST instead of GraphQL source text).
+     * This bypasses the GraphQL grammar, which is what normally guarantees
+     * that every literal carries a value of the right JS type. Disabled by
+     * default; opt-in users are responsible for the documents their clients
+     * send. A `DocumentNode` passed to `app.graphql()` by server code is
+     * accepted regardless of this option.
+     * @default false
+     */
+    astInput?: boolean;
+    /**
      * A graphql endpoint is exposed at /graphql when true
      * @default true
      */
