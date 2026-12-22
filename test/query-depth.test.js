@@ -635,7 +635,7 @@ test('queryDepth - enforce depth limit for subscriptions over websocket', async 
   const errorMessage = await waitForMessageType('error')
 
   t.assert.strictEqual(errorMessage.id, '1')
-  t.assert.match(errorMessage.payload[0].message, /Graphql validation error/)
+  t.assert.match(errorMessage.payload[0].message, /query depth \(6\) exceeds the query depth limit of 5/)
 
   ws.send(JSON.stringify({
     id: '2',
@@ -664,7 +664,7 @@ test('queryDepth - enforce depth limit for subscriptions over websocket', async 
   const fragmentErrorMessage = await waitForMessageType('error')
 
   t.assert.strictEqual(fragmentErrorMessage.id, '2')
-  t.assert.match(fragmentErrorMessage.payload[0].message, /Graphql validation error/)
+  t.assert.match(fragmentErrorMessage.payload[0].message, /query depth \(6\) exceeds the query depth limit of 5/)
 })
 
 test('queryDepth - a limit of 0 is enforced, not treated as disabled', async (t) => {
