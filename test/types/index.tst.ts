@@ -401,6 +401,14 @@ app.register(mercurius, {
 app.register(mercurius, {
   schema,
   resolvers,
+  subscription: {
+    maxActiveOperationsPerConnection: 50
+  }
+})
+
+app.register(mercurius, {
+  schema,
+  resolvers,
   schemaTransforms: []
 })
 

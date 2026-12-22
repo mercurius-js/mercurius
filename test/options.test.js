@@ -206,3 +206,48 @@ test('invalid queueHighWaterMark', async t => {
     message: 'Invalid options: queueHighWaterMark must be a positive number'
   })
 })
+
+test('invalid maxActiveOperationsPerConnection', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+
+  app.register(mercurius, {
+    subscription: {
+      maxActiveOperationsPerConnection: 'invalid'
+    }
+  })
+
+  await t.assert.rejects(app.ready(), {
+    message: 'Invalid options: maxActiveOperationsPerConnection must be a positive integer or null'
+  })
+})
+
+test('invalid maxActiveOperationsPerConnection', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+
+  app.register(mercurius, {
+    subscription: {
+      maxActiveOperationsPerConnection: 0
+    }
+  })
+
+  await t.assert.rejects(app.ready(), {
+    message: 'Invalid options: maxActiveOperationsPerConnection must be a positive integer or null'
+  })
+})
+
+test('invalid maxActiveOperationsPerConnection', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+
+  app.register(mercurius, {
+    subscription: {
+      maxActiveOperationsPerConnection: -1
+    }
+  })
+
+  await t.assert.rejects(app.ready(), {
+    message: 'Invalid options: maxActiveOperationsPerConnection must be a positive integer or null'
+  })
+})
