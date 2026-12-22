@@ -2125,23 +2125,6 @@ test('if ide is graphiql, serve the front-end assets locally', async (t) => {
     schema
   })
 
-  const assets = [
-    ['/graphiql/react.production.min.js', 'application/javascript; charset=utf-8'],
-    ['/graphiql/react-dom.production.min.js', 'application/javascript; charset=utf-8'],
-    ['/graphiql/graphiql.min.js', 'application/javascript; charset=utf-8'],
-    ['/graphiql/graphiql.min.css', 'text/css; charset=utf-8']
-  ]
-
-  for (const [url, contentType] of assets) {
-    const res = await app.inject({
-      method: 'GET',
-      url
-    })
-    t.assert.equal(res.statusCode, 200)
-    t.assert.equal(res.headers['content-type'], contentType)
-    t.assert.ok(res.payload.length > 1000)
-  }
-
   const main = await app.inject({
     method: 'GET',
     url: '/graphiql/main.js'
@@ -2149,12 +2132,74 @@ test('if ide is graphiql, serve the front-end assets locally', async (t) => {
   t.assert.equal(main.statusCode, 200)
   t.assert.ok(!main.payload.includes('unpkg.com'))
 
+  const contentTypes = {
+    'react.production.min.js': 'application/javascript; charset=utf-8',
+    'react-dom.production.min.js': 'application/javascript; charset=utf-8',
+    'graphiql.min.js': 'application/javascript; charset=utf-8',
+    'graphiql.min.css': 'text/css; charset=utf-8'
+  }
+
+  // Resolve the asset URLs the way the browser does: relative to
+  // the page served at /graphiql, using the URLs written in main.js.
+  for (const [file, contentType] of Object.entries(contentTypes)) {
+    const escaped = file.replace(/\./g, '\\.')
+    const match = main.payload.match(new RegExp(`'(\\./[^']*${escaped})'`))
+    t.assert.ok(match, `main.js references ${file}`)
+    const resolved = new URL(match[1], 'http://localhost/graphiql')
+    const res = await app.inject({
+      method: 'GET',
+      url: resolved.pathname
+    })
+    t.assert.equal(res.statusCode, 200)
+    t.assert.equal(res.headers['content-type'], contentType)
+    t.assert.ok(res.payload.length > 1000)
+  }
+
   const sw = await app.inject({
     method: 'GET',
     url: '/graphiql/sw.js'
   })
   t.assert.equal(sw.statusCode, 200)
   t.assert.ok(!sw.payload.includes('unpkg.com'))
+})
+
+test('if ide is graphiql with a prefix, the main.js asset URLs resolve under the prefix', async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+  app.register(GQL, {
+    ide: 'graphiql',
+    schema,
+    prefix: '/api'
+  })
+
+  const main = await app.inject({
+    method: 'GET',
+    url: '/api/graphiql/main.js'
+  })
+  t.assert.equal(main.statusCode, 200)
+
+  const files = [
+    'react.production.min.js',
+    'react-dom.production.min.js',
+    'graphiql.min.js',
+    'graphiql.min.css'
+  ]
+
+  for (const file of files) {
+    const escaped = file.replace(/\./g, '\\.')
+    const match = main.payload.match(new RegExp(`'(\\./[^']*${escaped})'`))
+    t.assert.ok(match, `main.js references ${file}`)
+    const resolved = new URL(match[1], 'http://localhost/api/graphiql')
+    const res = await app.inject({
+      method: 'GET',
+      url: resolved.pathname
+    })
+    t.assert.equal(res.statusCode, 200)
+  }
 })
 
 test('if ide is graphiql, serve config.js with the correct endpoint', async (t) => {

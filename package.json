@@ -60,7 +60,7 @@
     "@fastify/static": "^10.1.0",
     "@fastify/websocket": "^11.0.0",
     "fastify-plugin": "^6.0.0",
-    "graphiql": "^3.8.3",
+    "graphiql": "3.8.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "graphql-jit": "^0.10.2",

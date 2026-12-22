@@ -66,7 +66,7 @@ function render () {
   const baseUrl = pathName[0]
   if (baseUrl !== 'graphiql') {
     url = `${window.location.protocol}//${host}/${baseUrl}${window.GRAPHQL_ENDPOINT}`
-    subscriptionUrl = `${websocketProtocol}//${host}/${baseUrl}${window.GRAPHQL_ENDPOINT}`
+    subscriptionUrl = `${websocketProtocol}//${host}${baseUrl}${window.GRAPHQL_ENDPOINT}`
     if (isDuplicatedUrlArg(baseUrl)) {
       url = `${window.location.protocol}//${host}${window.GRAPHQL_ENDPOINT}`
       subscriptionUrl = `${websocketProtocol}//${host}${window.GRAPHQL_ENDPOINT}`
@@ -104,7 +104,7 @@ function render () {
 
 function importDependencies () {
   const link = document.createElement('link')
-  link.href = './graphiql.min.css'
+  link.href = './graphiql/graphiql.min.css'
   link.type = 'text/css'
   link.rel = 'stylesheet'
   link.media = 'screen,print'
@@ -112,9 +112,9 @@ function importDependencies () {
   document.getElementsByTagName('head')[0].appendChild(link)
 
   return importer.urls([
-    './react.production.min.js',
-    './react-dom.production.min.js',
-    './graphiql.min.js'
+    './graphiql/react.production.min.js',
+    './graphiql/react-dom.production.min.js',
+    './graphiql/graphiql.min.js'
   ]).then(function () {
     const pluginUrls = window.GRAPHIQL_PLUGIN_LIST
       .map(plugin => window[`GRAPHIQL_PLUGIN_${plugin.toUpperCase()}`].umdUrl)
