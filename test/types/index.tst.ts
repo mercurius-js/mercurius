@@ -402,7 +402,7 @@ app.register(mercurius, {
   schema,
   resolvers,
   subscription: {
-    maxOperationsPerConnection: 50
+    maxActiveOperationsPerConnection: 50
   }
 })
 

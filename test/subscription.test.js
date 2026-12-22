@@ -3072,7 +3072,7 @@ test('wrong messages do not crash the server', async (t) => {
   await once(ws, 'close')
 })
 
-test('rejects operations beyond maxOperationsPerConnection, keeping the connection open', async (t) => {
+test('rejects operations beyond maxActiveOperationsPerConnection, keeping the connection open', async (t) => {
   const app = Fastify()
   t.after(() => app.close())
 
@@ -3097,7 +3097,7 @@ test('rejects operations beyond maxOperationsPerConnection, keeping the connecti
     schema,
     resolvers,
     subscription: {
-      maxOperationsPerConnection: 2
+      maxActiveOperationsPerConnection: 2
     }
   })
 
@@ -3161,7 +3161,7 @@ test('frees an operation slot when it stops, so the limit is reusable', async (t
     schema,
     resolvers,
     subscription: {
-      maxOperationsPerConnection: 1
+      maxActiveOperationsPerConnection: 1
     }
   })
 
