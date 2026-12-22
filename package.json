@@ -56,7 +56,7 @@
     "wait-on": "^9.0.1"
   },
   "dependencies": {
-    "@fastify/error": "^4.0.0",
+    "@fastify/error": "^5.0.0",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.0.0",
     "fastify-plugin": "^6.0.0",
