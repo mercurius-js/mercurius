@@ -148,6 +148,10 @@ When registering hooks, you must make sure that subscriptions are enabled and yo
 await fastify.ready()
 ```
 
+The headers the client sends in the `connection_init` payload are already merged into `context.request.headers` when these hooks run, so a hook can authenticate the subscription with them. They never override a header of the upgrade request.
+
+These headers belong to the connection, not to a single operation. The payload of a `connectionInit` extension is passed only to `onConnect` and is not merged into the headers. To authenticate each operation, return the identity from `onConnect` and read it from `context`.
+
 ### preSubscriptionParsing
 
 If you are using the `preSubscriptionParsing` hook, you can access the GraphQL subscription query string before it is parsed. It receives the schema and context objects as other hooks.
