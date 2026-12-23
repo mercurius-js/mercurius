@@ -699,3 +699,72 @@ test('subscription - hooks see the connection_init headers', async t => {
     ['execution', 'Bearer foobar', 'from-upgrade']
   ])
 })
+
+test('subscription - hooks see the connectionInit extension in the context, not in the headers', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+
+  app.register(GQL, {
+    schema: `
+      type Query { ok: Boolean }
+      type Subscription { ping: String }
+    `,
+    resolvers: {
+      Subscription: {
+        ping: { subscribe: (root, args, { pubsub }) => pubsub.subscribe('PING') }
+      }
+    },
+    subscription: {
+      onConnect: ({ payload }) => ({ user: payload.headers.authorization })
+    }
+  })
+  await app.ready()
+
+  const seen = []
+  let done
+  const record = (hook, { user, request }) => {
+    seen.push([hook, user, request.headers.authorization, request.headers['x-operation']])
+  }
+  app.graphql.addHook('preSubscriptionParsing', async (schema, source, context) => {
+    record('parsing', context)
+  })
+  app.graphql.addHook('preSubscriptionExecution', async (schema, document, context) => {
+    record('execution', context)
+    done()
+  })
+
+  await app.listen({ port: 0 })
+
+  const { client } = createWebSocketClient(t, app)
+
+  client.write(JSON.stringify({
+    type: 'connection_init',
+    payload: { headers: { authorization: 'connection' } }
+  }))
+  const [ack] = await once(client, 'data')
+  t.assert.equal(JSON.parse(ack).type, 'connection_ack')
+
+  const start = async (id, extensions) => {
+    const executed = new Promise(resolve => { done = resolve })
+    client.write(JSON.stringify({
+      id,
+      type: 'start',
+      payload: { query: 'subscription { ping }' },
+      extensions
+    }))
+    await executed
+  }
+
+  await start('with-extension', [{
+    type: 'connectionInit',
+    payload: { headers: { authorization: 'operation', 'x-operation': 'operation' } }
+  }])
+  await start('without-extension')
+
+  t.assert.deepStrictEqual(seen, [
+    ['parsing', 'operation', 'connection', undefined],
+    ['execution', 'operation', 'connection', undefined],
+    ['parsing', 'connection', 'connection', undefined],
+    ['execution', 'connection', 'connection', undefined]
+  ])
+})
