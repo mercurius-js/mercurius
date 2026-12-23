@@ -45,7 +45,7 @@ Every directive needs its transformer.
 A transformer is a function that takes an existing schema and applies the modifications to the schema and resolvers.
 
 To simplify the process of creating a transformer, we use the `mapSchema` function from the `@graphql-tools` library.
-In this example we are refering to [graphqltools 8.3.20](https://www.npmjs.com/package/graphql-tools/v/8.3.20)
+In this example we are referring to [graphqltools 8.3.20](https://www.npmjs.com/package/graphql-tools/v/8.3.20)
 
 The `mapSchema` function applies each callback function to the corresponding type definition in the schema, creating a new schema with the modified type definitions. The function also provides access to the field resolvers of each object type, allowing you to alter the behaviour of the fields in the schema.
 
@@ -89,7 +89,7 @@ const redactionSchemaTransformer = schema =>
 
 As you can see in the new resolver function as props, we receive the `current object`, the `arguments`, the `context` and the `info`.
 
-Using the field name exposed by the `info` object, we get the field value from the `obj` object, object that contains lots of helpful informations like
+Using the field name exposed by the `info` object, we get the field value from the `obj` object, object that contains lots of helpful information like
 
 - fieldNodes
 - returnType
