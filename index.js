@@ -855,13 +855,13 @@ const mercurius = fp(async function (app, opts) {
     return maybeFormatErrors(execution, context)
   }
 
-  function sendIncrementalResult (execution, context) {
+  async function sendIncrementalResult (execution, context) {
     const { reply } = context
 
     // Called through app.graphql() without an HTTP reply: hand back the
-    // incremental results to the caller as-is.
+    // incremental results to the caller.
     if (!reply) {
-      return execution
+      return processIncrementalResult(execution, context)
     }
 
     if (context.operationsCount !== undefined) {
@@ -876,8 +876,44 @@ const mercurius = fp(async function (app, opts) {
       throw new MER_ERR_INVALID_MULTIPART_ACCEPT_HEADER()
     }
 
+    const processed = await processIncrementalResult(execution, context)
     reply.header('content-type', MULTIPART_CONTENT_TYPE)
-    return createMultipartStream(execution)
+    return createMultipartStream(processed)
+  }
+
+  // Apply the error formatter and the onResolution hooks to every payload,
+  // as maybeFormatErrors does for a regular response.
+  async function processIncrementalResult ({ initialResult, subsequentResults }, context) {
+    try {
+      await maybeFormatErrors(initialResult, context)
+    } catch (err) {
+      // Nobody will consume the deferred payloads: stop producing them
+      await subsequentResults.return()
+      throw err
+    }
+
+    return {
+      initialResult,
+      subsequentResults: processSubsequentResults(subsequentResults, context)
+    }
+  }
+
+  async function * processSubsequentResults (subsequentResults, context) {
+    for await (const result of subsequentResults) {
+      for (const item of result.incremental ?? []) {
+        if (item.errors) {
+          // The status code is ignored, as the headers were already sent
+          const { response: { data, errors } } = errorFormatter(item, context)
+          item.data = data
+          item.errors = errors
+        }
+      }
+
+      if (context.onResolution !== null) {
+        await onResolutionHandler({ execution: result, context })
+      }
+      yield result
+    }
   }
 
   async function maybeFormatErrors (execution, context) {

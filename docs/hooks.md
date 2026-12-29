@@ -95,6 +95,19 @@ fastify.graphql.addHook('onResolution', async (execution, context) => {
 })
 ```
 
+When the [`defer`](/docs/api/options.md#plugin-options) option is enabled and an operation uses `@defer`, the hooks run once for the initial result and once for each subsequent payload, before it is sent. Subsequent payloads have no top-level `data`: the deferred fragments are in `execution.incremental`. If a hook throws on a subsequent payload, that payload is not sent and the connection is closed, as the response has already started.
+
+```js
+fastify.graphql.addHook('onResolution', async (execution, context) => {
+  if (execution.data) {
+    await processData(execution.data)
+  }
+  for (const { data, path } of execution.incremental ?? []) {
+    await processData(data, path)
+  }
+})
+```
+
 ### Manage Errors from a request hook
 If you get an error during the execution of your hook, you can just throw an error and Mercurius will automatically close the GraphQL request and send the appropriate errors to the user.`
 
