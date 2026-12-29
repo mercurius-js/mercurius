@@ -39,6 +39,7 @@
   - `validateOptions`: Object. [GraphQL's validate function options](https://github.com/graphql/graphql-js/blob/main/src/validation/validate.ts)
 - `graphiql`: boolean | string | Object. Serve
   [GraphiQL](https://www.npmjs.com/package/graphiql) on `/graphiql` if `true` or `'graphiql'`. Leave empty or `false` to disable.
+  The front-end assets load from the unpkg CDN by default. Install the optional peer dependencies `graphiql`, `react` and `react-dom` to serve them locally instead, for example for offline development.
   _only applies if `onlyPersisted` option is not `true`_
   
   An object can be passed in the config to allow the injection of external graphiql plugins exported in `umd` format.
