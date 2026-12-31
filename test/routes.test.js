@@ -2113,6 +2113,107 @@ test('if ide is graphiql, always serve main.js and sw.js', async (t) => {
   t.assert.equal(res2.statusCode, 200)
 })
 
+test('if ide is graphiql, serve the front-end assets locally', async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+  app.register(GQL, {
+    ide: 'graphiql',
+    schema
+  })
+
+  const main = await app.inject({
+    method: 'GET',
+    url: '/graphiql/main.js'
+  })
+  t.assert.equal(main.statusCode, 200)
+
+  // The packages are installed here, so config.js must tell the page to
+  // load the assets locally; without them it reports false and the page
+  // falls back to the CDN URLs that main.js also carries.
+  const config = await app.inject({
+    method: 'GET',
+    url: '/graphiql/config.js'
+  })
+  t.assert.equal(config.statusCode, 200)
+  t.assert.ok(config.payload.includes('window.GRAPHIQL_LOCAL_ASSETS = true'))
+
+  const contentTypes = {
+    'react.production.min.js': 'application/javascript; charset=utf-8',
+    'react-dom.production.min.js': 'application/javascript; charset=utf-8',
+    'graphiql.min.js': 'application/javascript; charset=utf-8',
+    'graphiql.min.css': 'text/css; charset=utf-8'
+  }
+
+  // Resolve the asset URLs the way the browser does: relative to
+  // the page served at /graphiql, using the URLs written in main.js.
+  for (const [file, contentType] of Object.entries(contentTypes)) {
+    const escaped = file.replace(/\./g, '\\.')
+    const match = main.payload.match(new RegExp(`'(\\./[^']*${escaped})'`))
+    t.assert.ok(match, `main.js references ${file}`)
+    const resolved = new URL(match[1], 'http://localhost/graphiql')
+    const res = await app.inject({
+      method: 'GET',
+      url: resolved.pathname
+    })
+    t.assert.equal(res.statusCode, 200)
+    t.assert.equal(res.headers['content-type'], contentType)
+    t.assert.ok(res.payload.length > 1000)
+  }
+
+  const sw = await app.inject({
+    method: 'GET',
+    url: '/graphiql/sw.js'
+  })
+  t.assert.equal(sw.statusCode, 200)
+  // The service worker carries both asset lists and picks one from the
+  // ?local=1 flag main.js registers it with.
+  t.assert.ok(sw.payload.includes('./graphiql.min.js'))
+  t.assert.ok(sw.payload.includes('https://unpkg.com/graphiql@3.8.3/graphiql.min.js'))
+})
+
+test('if ide is graphiql with a prefix, the main.js asset URLs resolve under the prefix', async (t) => {
+  const app = Fastify()
+  const schema = `
+    type Query {
+      add(x: Int, y: Int): Int
+    }
+  `
+  app.register(GQL, {
+    ide: 'graphiql',
+    schema,
+    prefix: '/api'
+  })
+
+  const main = await app.inject({
+    method: 'GET',
+    url: '/api/graphiql/main.js'
+  })
+  t.assert.equal(main.statusCode, 200)
+
+  const files = [
+    'react.production.min.js',
+    'react-dom.production.min.js',
+    'graphiql.min.js',
+    'graphiql.min.css'
+  ]
+
+  for (const file of files) {
+    const escaped = file.replace(/\./g, '\\.')
+    const match = main.payload.match(new RegExp(`'(\\./[^']*${escaped})'`))
+    t.assert.ok(match, `main.js references ${file}`)
+    const resolved = new URL(match[1], 'http://localhost/api/graphiql')
+    const res = await app.inject({
+      method: 'GET',
+      url: resolved.pathname
+    })
+    t.assert.equal(res.statusCode, 200)
+  }
+})
+
 test('if ide is graphiql, serve config.js with the correct endpoint', async (t) => {
   const app = Fastify()
   const schema = `
@@ -2155,7 +2256,7 @@ test('if ide is graphiql with a prefix, serve config.js with the correct endpoin
   })
   t.assert.equal(res.statusCode, 200)
   t.assert.equal(res.headers['content-type'], 'application/javascript')
-  t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\nwindow.GRAPHIQL_PLUGIN_LIST = []')
+  t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\nwindow.GRAPHIQL_LOCAL_ASSETS = true;\nwindow.GRAPHIQL_PLUGIN_LIST = []')
 })
 
 test('if ide is graphiql with a prefix from a wrapping plugin, serve config.js with the correct endpoint', async (t) => {
@@ -2180,7 +2281,7 @@ test('if ide is graphiql with a prefix from a wrapping plugin, serve config.js w
   })
   t.assert.equal(res.statusCode, 200)
   t.assert.equal(res.headers['content-type'], 'application/javascript')
-  t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\nwindow.GRAPHIQL_PLUGIN_LIST = []')
+  t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\nwindow.GRAPHIQL_LOCAL_ASSETS = true;\nwindow.GRAPHIQL_PLUGIN_LIST = []')
 })
 
 test('if operationName is null, it should work fine', async (t) => {
@@ -2292,6 +2393,7 @@ test('if ide has plugin set, serve config.js with the correct endpoint', async (
   t.assert.equal(res.statusCode, 200)
   t.assert.equal(res.headers['content-type'], 'application/javascript')
   t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\n' +
+    'window.GRAPHIQL_LOCAL_ASSETS = true;\n' +
           'window.GRAPHIQL_PLUGIN_SAMPLEPLUGIN = ' +
     '{"name":"samplePlugin","props":{"foo":"bar"},"umdUrl":"/graphiql/explain.js","fetcherWrapper":"parsePlugin"};\n' +
     'window.GRAPHIQL_PLUGIN_LIST = ["samplePlugin"]')
@@ -2327,6 +2429,7 @@ test('if ide has plugin set, serve config.js with the correct endpoint', async (
   t.assert.equal(res.statusCode, 200)
   t.assert.equal(res.headers['content-type'], 'application/javascript')
   t.assert.equal(res.body.toString(), 'window.GRAPHQL_ENDPOINT = \'/something/app/graphql\';\n' +
+    'window.GRAPHIQL_LOCAL_ASSETS = true;\n' +
     'window.GRAPHIQL_PLUGIN_LIST = []')
 })
 

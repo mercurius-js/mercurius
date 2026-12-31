@@ -66,7 +66,7 @@ function render () {
   const baseUrl = pathName[0]
   if (baseUrl !== 'graphiql') {
     url = `${window.location.protocol}//${host}/${baseUrl}${window.GRAPHQL_ENDPOINT}`
-    subscriptionUrl = `${websocketProtocol}//${host}/${baseUrl}${window.GRAPHQL_ENDPOINT}`
+    subscriptionUrl = `${websocketProtocol}//${host}${baseUrl}${window.GRAPHQL_ENDPOINT}`
     if (isDuplicatedUrlArg(baseUrl)) {
       url = `${window.location.protocol}//${host}${window.GRAPHQL_ENDPOINT}`
       subscriptionUrl = `${websocketProtocol}//${host}${window.GRAPHQL_ENDPOINT}`
@@ -103,19 +103,26 @@ function render () {
 }
 
 function importDependencies () {
+  const localAssets = window.GRAPHIQL_LOCAL_ASSETS === true
   const link = document.createElement('link')
-  link.href = 'https://unpkg.com/graphiql@3.8.3/graphiql.min.css'
+  link.href = localAssets ? './graphiql/graphiql.min.css' : 'https://unpkg.com/graphiql@3.8.3/graphiql.min.css'
   link.type = 'text/css'
   link.rel = 'stylesheet'
   link.media = 'screen,print'
   link.crossOrigin = 'anonymous'
   document.getElementsByTagName('head')[0].appendChild(link)
 
-  return importer.urls([
-    'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
-    'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
-    'https://unpkg.com/graphiql@3.8.3/graphiql.min.js'
-  ]).then(function () {
+  return importer.urls(localAssets
+    ? [
+        './graphiql/react.production.min.js',
+        './graphiql/react-dom.production.min.js',
+        './graphiql/graphiql.min.js'
+      ]
+    : [
+        'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
+        'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
+        'https://unpkg.com/graphiql@3.8.3/graphiql.min.js'
+      ]).then(function () {
     const pluginUrls = window.GRAPHIQL_PLUGIN_LIST
       .map(plugin => window[`GRAPHIQL_PLUGIN_${plugin.toUpperCase()}`].umdUrl)
       .filter(url => !!url)
@@ -129,7 +136,7 @@ function importDependencies () {
 if ('serviceWorker' in navigator) {
   navigator
     .serviceWorker
-    .register('./graphiql/sw.js')
+    .register('./graphiql/sw.js' + (window.GRAPHIQL_LOCAL_ASSETS === true ? '?local=1' : ''))
     .then(importDependencies).then(render)
 } else {
   importDependencies()
