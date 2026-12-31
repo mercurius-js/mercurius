@@ -377,3 +377,136 @@ test('streams @defer responses over HTTP with fetch', { skip }, async t => {
   t.assert.strictEqual(res.headers.get('content-type'), CONTENT_TYPE)
   t.assert.strictEqual(await res.text(), expectedBody)
 })
+
+function parseParts (body) {
+  return body.split('\r\n---').slice(1, -1).map(p => JSON.parse(p.split('\r\n\r\n')[1]))
+}
+
+async function buildHooksApp (t, opts) {
+  const app = Fastify()
+  t.after(() => app.close())
+  await app.register(mercurius, {
+    schema: 'type Query { a: String, b: String, fail: String }',
+    resolvers: {
+      Query: {
+        a: () => 'a',
+        b: () => 'b',
+        fail: () => { throw new Error('internal') }
+      }
+    },
+    defer: true,
+    ...opts
+  })
+  await app.ready()
+  return app
+}
+
+function injectDeferred (app, query) {
+  return app.inject({
+    method: 'POST',
+    url: '/graphql',
+    headers: { 'content-type': 'application/json', accept: ACCEPT },
+    body: JSON.stringify({ query })
+  })
+}
+
+const maskErrors = (execution) => ({
+  statusCode: 500,
+  response: {
+    data: execution.data,
+    errors: execution.errors.map(() => ({ message: 'masked' }))
+  }
+})
+
+test('calls errorFormatter for errors in the initial result', { skip }, async t => {
+  const app = await buildHooksApp(t, { errorFormatter: maskErrors })
+  const res = await injectDeferred(app, '{ fail ... @defer { a } }')
+
+  t.assert.strictEqual(res.statusCode, 500)
+  t.assert.strictEqual(res.headers['content-type'], CONTENT_TYPE)
+  t.assert.deepStrictEqual(parseParts(res.body), [
+    { hasNext: true, errors: [{ message: 'masked' }], data: { fail: null } },
+    { hasNext: false, incremental: [{ path: [], data: { a: 'a' } }] }
+  ])
+})
+
+test('calls errorFormatter for errors in deferred fragments', { skip }, async t => {
+  const app = await buildHooksApp(t, { errorFormatter: maskErrors })
+  const res = await injectDeferred(app, '{ a ... @defer { fail } }')
+
+  t.assert.strictEqual(res.statusCode, 200)
+  t.assert.deepStrictEqual(parseParts(res.body), [
+    { hasNext: true, data: { a: 'a' } },
+    { hasNext: false, incremental: [{ errors: [{ message: 'masked' }], path: [], data: { fail: null } }] }
+  ])
+})
+
+test('adds the errors returned by preExecution hooks to the initial result', { skip }, async t => {
+  const app = await buildHooksApp(t)
+  app.graphql.addHook('preExecution', async () => ({ errors: [new Error('from hook')] }))
+  const res = await injectDeferred(app, '{ a ... @defer { b } }')
+
+  t.assert.deepStrictEqual(parseParts(res.body), [
+    { hasNext: true, errors: [{ message: 'from hook' }], data: { a: 'a' } },
+    { hasNext: false, incremental: [{ path: [], data: { b: 'b' } }] }
+  ])
+})
+
+test('runs onResolution hooks on every payload before it is sent', { skip }, async t => {
+  const app = await buildHooksApp(t)
+  app.graphql.addHook('onResolution', async (execution) => {
+    if (execution.data) execution.data.a = 'changed a'
+    for (const { data } of execution.incremental ?? []) data.b = 'changed b'
+  })
+  const res = await injectDeferred(app, '{ a ... @defer { b } }')
+
+  t.assert.deepStrictEqual(parseParts(res.body), [
+    { hasNext: true, data: { a: 'changed a' } },
+    { hasNext: false, incremental: [{ path: [], data: { b: 'changed b' } }] }
+  ])
+})
+
+test('answers with a regular error when onResolution throws on the initial result', { skip }, async t => {
+  // The deferred resolver never settles: the error must not wait for it
+  const app = await buildHooksApp(t, {
+    resolvers: { Query: { a: () => 'a', b: () => new Promise(() => {}) } }
+  })
+  app.graphql.addHook('onResolution', async () => { throw new Error('denied') })
+  const res = await injectDeferred(app, '{ a ... @defer { b } }')
+
+  t.assert.match(res.headers['content-type'], /^application\/(graphql-response\+)?json/)
+  t.assert.deepStrictEqual(res.json(), { data: null, errors: [{ message: 'denied' }] })
+})
+
+test('aborts the response when onResolution throws on a deferred payload', { skip }, async t => {
+  const app = await buildHooksApp(t)
+  app.graphql.addHook('onResolution', async (execution) => {
+    if (execution.incremental) throw new Error('denied')
+  })
+  const url = await app.listen({ port: 0 })
+  const res = await fetch(`${url}/graphql`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: ACCEPT },
+    body: JSON.stringify({ query: '{ a ... @defer { b } }' })
+  })
+
+  let body = ''
+  await t.assert.rejects(async () => {
+    const decoder = new TextDecoder()
+    for await (const chunk of res.body) body += decoder.decode(chunk)
+  })
+  t.assert.ok(!body.includes('"b"'))
+})
+
+test('app.graphql() formats errors and runs onResolution hooks on incremental results', { skip }, async t => {
+  const app = await buildHooksApp(t, { errorFormatter: maskErrors })
+  let calls = 0
+  app.graphql.addHook('onResolution', async () => { calls++ })
+
+  const { initialResult, subsequentResults } = await app.graphql('{ fail ... @defer { other: fail } }')
+  t.assert.deepStrictEqual(initialResult.errors, [{ message: 'masked' }])
+  for await (const { incremental } of subsequentResults) {
+    t.assert.deepStrictEqual(incremental[0].errors, [{ message: 'masked' }])
+  }
+  t.assert.strictEqual(calls, 2)
+})

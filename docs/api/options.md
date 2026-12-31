@@ -68,6 +68,8 @@
   - Requires `graphql@17`. The `@defer` directive is added to the schema automatically.
   - Clients must send the `Accept: multipart/mixed; deferSpec=20220824` header to receive a deferred response as a `multipart/mixed` stream, otherwise a `406` error is returned. Operations that do not use `@defer` are answered with regular JSON.
   - Not supported for batched queries nor over WebSocket.
+  - `errorFormatter` is called for the initial result and for each deferred fragment that has errors. Only the status code returned for the initial result is used, as the headers are already sent when the deferred fragments are formatted.
+  - The `onResolution` hooks run once for each payload, see [onResolution](/docs/hooks.md#onresolution).
   - _defer can't be used together with `jit`_
 - `astInput`: boolean. Accept a GraphQL document sent by clients as a JSON-encoded AST, where the `query` field carries a serialized AST instead of GraphQL source text. This bypasses the GraphQL grammar, which is what normally guarantees that every literal carries a value of the right JS type, so it is **disabled by default**. Opt-in users are responsible for the documents their clients send; Mercurius still validates that literal values have the expected JS type before execution. Documents passed to `app.graphql()` as a `DocumentNode` by server code are accepted regardless of this option. Default: `false`.
 - `cache`: boolean | number. Cache the parsed and validated documents of incoming queries, keyed by query string. Queries that fail validation are cached separately with their errors. A number sets the maximum number of queries in each cache, `false` disables caching. Default: `1024`.
