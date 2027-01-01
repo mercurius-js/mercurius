@@ -190,11 +190,32 @@ declare namespace mercurius {
   }
 
   /**
+   * A deferred fragment delivered by a subsequent payload of an operation that uses `@defer`.
+   */
+  export interface DeferredExecutionResult<TData extends Record<string, any> = Record<string, any>> extends ExecutionResult<TData> {
+    /** Response path the fragment applies to. */
+    path: ReadonlyArray<string | number>;
+    /** Label from the `@defer` directive. */
+    label?: string;
+  }
+
+  /**
+   * The result passed to the `onResolution` hooks. `hasNext` and `incremental` are only
+   * set when the `defer` option is enabled and the operation uses `@defer`.
+   */
+  export interface ResolutionExecutionResult<TData extends Record<string, any> = Record<string, any>> extends ExecutionResult<TData> {
+    /** Whether more payloads follow this one. */
+    hasNext?: boolean;
+    /** Deferred fragments. Payloads after the initial one carry their data here instead of in `data`. */
+    incremental?: ReadonlyArray<DeferredExecutionResult>;
+  }
+
+  /**
    * `onResolution` is the fifth and final hook to be executed in the GraphQL request lifecycle. The previous hook was `preExecution`.
    */
   export interface onResolutionHookHandler<TData extends Record<string, any> = Record<string, any>, TContext = MercuriusContext> {
     (
-      execution: ExecutionResult<TData>,
+      execution: ResolutionExecutionResult<TData>,
       context: TContext,
     ): Promise<void> | void;
   }

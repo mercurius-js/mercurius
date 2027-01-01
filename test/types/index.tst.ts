@@ -18,7 +18,9 @@ import mercurius, {
   MercuriusLoaders,
   CustomPubSub,
   SubscriptionContext,
-  PubSub
+  PubSub,
+  DeferredExecutionResult,
+  ResolutionExecutionResult
 } from '../..'
 import { DocumentNode, ExecutionResult, GraphQLSchema, ValidationContext, ValidationRule } from 'graphql'
 import { mapSchema } from '@graphql-tools/utils'
@@ -567,14 +569,28 @@ app.graphql.addHook('preExecution', function (schema, document, context, variabl
 
 // GraphQL Request lifecycle hooks
 app.graphql.addHook('onResolution', async function (execution, context) {
-  expect(execution).type.toBe<ExecutionResult<Record<string, any>>>()
+  expect(execution).type.toBe<ResolutionExecutionResult<Record<string, any>>>()
   expect(context).type.toBe<MercuriusContext>()
 })
 
 app.graphql.addHook('onResolution', function (execution, context) {
-  expect(execution).type.toBe<ExecutionResult<Record<string, any>>>()
+  expect(execution).type.toBe<ResolutionExecutionResult<Record<string, any>>>()
   expect(context).type.toBe<MercuriusContext>()
 })
+
+// Payloads of operations that use @defer
+app.graphql.addHook('onResolution', async function (execution) {
+  expect(execution.hasNext).type.toBe<boolean | undefined>()
+  expect(execution.incremental).type.toBe<ReadonlyArray<DeferredExecutionResult> | undefined>()
+  for (const { data, path, label } of execution.incremental ?? []) {
+    expect(data).type.toBe<Record<string, any> | null | undefined>()
+    expect(path).type.toBe<ReadonlyArray<string | number>>()
+    expect(label).type.toBe<string | undefined>()
+  }
+})
+
+// Hooks typed with a plain ExecutionResult are still accepted
+app.graphql.addHook('onResolution', async function (execution: ExecutionResult, context: MercuriusContext) {})
 
 app.graphql.addHook('preSubscriptionParsing', async function (schema, source, context, id) {
   expect(schema).type.toBe<GraphQLSchema>()
